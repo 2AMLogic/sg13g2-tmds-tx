@@ -30,10 +30,11 @@ designed and verified by AI agents — a **mixed-signal** block.
   Loom merge workflow. If Champion has placed a ratification hold, run
   `loom-daemon ratification-lane status <PR>` and wait for `GATE: PASS` on
   that head. The hold requires a market key even for an EE-only process
-  record. If every added or changed row is out of market scope, the market
-  reviewer's `not-applicable` verdict can clear that key alongside EE approval
-  at the same head. The market review must include an `Out-of-scope rows`
-  table explaining why each row is out of scope.
+  record; that is a condition of the hold's gate, not an added review
+  obligation for process records. If every added or changed row is out of
+  market scope, the market reviewer's `not-applicable` verdict can clear that
+  key alongside EE approval at the same head. The market review must include
+  an `Out-of-scope rows` table explaining why each row is out of scope.
   [Ratification lane guide](.loom/docs/ratification-lane.md#a-market-not-applicable-17857)
 
   If you push again, repeat the reviews that apply on the new head. The
