@@ -1,3 +1,6 @@
 # spec
 
-Ratified specification and decision records. Empty until issue #1 closes.
+Specification and decision records.
+
+- [`target-spec.md`](target-spec.md): target specification (see its status line).
+- [`decision-records/`](decision-records/): rationale and changes, starting at DR-0001.

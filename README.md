@@ -66,6 +66,10 @@ using IHP SG13G2, not just this repo.
 | Total active power (4 lanes at 742.5 Mb/s, `tt`, 27 °C) | ≤ 110 mW (including four 10 mA open-drain tail currents) | ≤ 80 mW |
 | Macro area (encoder + 4× serializer + 4× CML driver) | ≤ 0.30 mm² | ≤ 0.20 mm² |
 
+The proposed specification is [`spec/target-spec.md`](spec/target-spec.md). It
+differs from this draft table, notably on the power bound (see
+[DR-0001](spec/decision-records/DR-0001-target-spec.md)), and is not ratified.
+
 Issue #1 takes this target spec through review. A separate EE reviewer and a
 separate market reviewer, neither the author of the PR or of the design, read centrally pinned
 instructions and record their reviews against the PR's current head; the
