@@ -25,9 +25,22 @@ designed and verified by AI agents — a **mixed-signal** block.
   whose classification is unclear gets both. The reviewers must be distinct,
   and neither may have authored the PR or the design. They follow
   centrally pinned instructions and record their reviews against that head.
-  Once the operator ratifies and `2am/ratification` turns green, merge that
-  head. If you push again, repeat the reviews that apply on the new head
-  before the operator ratifies it. Keep reviewer files out of this repo.
+
+  After the applicable reviews approve the current head, follow the normal
+  Loom merge workflow. If Champion has placed a ratification hold, run
+  `loom-daemon ratification-lane status <PR>` and wait for `GATE: PASS` on
+  that head. The hold requires a market key even for an EE-only process
+  record; that is a condition of the hold's gate, not an added review
+  obligation for process records. If every added or changed row is out of
+  market scope, the market reviewer's `not-applicable` verdict can clear that
+  key alongside EE approval at the same head. The market review must include
+  an `Out-of-scope rows` table explaining why each row is out of scope.
+  [Ratification lane guide](.loom/docs/ratification-lane.md#a-market-not-applicable-17857)
+
+  If you push again, repeat the reviews that apply on the new head. The
+  operator's role in ratification is a 24-hour post-merge veto.
+  The `2am/ratification` status has been retired. Keep reviewer files out of
+  this repo. [Operator ruling](https://github.com/2AMLogic/loom/issues/16708)
 
 - **Protect open-drain `sg13_hv_nmos` gates and drains when `VDD1V2` is down and external `AVCC = 3.465 V` is present.** Reuse the verified 8b/10b encoder RTL from `gf180-tmds-tx` / `sky130-tmds-tx` by pinned commit rather than rewriting it, and verify both pre-driver gate stress (`|VGS| ≤ 1.65 V` on LV, `≤ 3.3 V` on HV) and differential `TX+/TX-` routing symmetry after parasitic extraction.
 
