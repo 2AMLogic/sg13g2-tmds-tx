@@ -108,3 +108,7 @@ sim/pdk.local.json
 
 # Repo Skills Codex-side machine-local install metadata (never committed)
 .agents/skills/repo/.install-local.json
+
+# cocotb / Icarus build products
+/verification/sim_build/
+/verification/results.xml

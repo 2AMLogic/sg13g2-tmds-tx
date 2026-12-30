@@ -87,7 +87,7 @@ saves no record, also requires complete reconciliation, all points ok and
 every limit met. A mismatch prints its problems and sample identities to
 stderr and exits 1. A recorded run still writes its error record first.
 
-## Configuration this core reads (block-authored, not shipped here)
+## Configuration this core reads
 
 - `sim/pdk.json` — required. `{"name": ..., "default_variant": ...,
   "model_lib": "path/relative/to/variant/dir", "design_include": "...",
@@ -99,10 +99,9 @@ stderr and exits 1. A recorded run still writes its error record first.
   workdir. The `.include`/`.lib` lines in the deck are always absolute.
 - `sim/pdk.local.json` — optional, git-ignored, same shape, overrides
   `pdk.json` per-machine.
-- `sim/toolchain.json` — optional. `{"pdk_version": "...",
-  "ngspice_min_major": N, "python_min": "3.11"}`. Absent means "nothing
-  pinned" (reported, not a failure), as does a file holding only
-  `_`-prefixed commentary keys. Present keys are validated before any drift
+- `sim/toolchain.json` — required for SG13G2. `{"pdk_version": "...",
+  "ngspice_min_major": N, "python_min": "3.10"}`. The PDK version pin
+  identifies the installed release by Git commit. Keys are validated before any drift
   comparison: unknown non-`_` keys, a blank or non-string `pdk_version`, an
   `ngspice_min_major` that is not a positive integer (null, boolean,
   fractional all rejected) and a `python_min` that is not a dotted numeric
@@ -211,13 +210,13 @@ corner switching takes effect.
 
 Both commands run the same pin preflight against `sim/toolchain.json`, after
 corner selection and PDK resolution and before any scratch workspace is
-allocated or grid launched. Malformed pins exit 1; drift (PDK revision
-mismatch or unknown revision, ngspice below the floor or unparseable, Python
-below the floor) exits 3, with zero simulator calls. A missing or
-comment-only pin file keeps the unpinned semantics. `--allow-toolchain-drift`
-(accepted by both) overrides drift only; `selftest` then prints each drift
-and a warning on stderr, since it saves no Environment section, and the
-verdict is qualified by it. It never bypasses malformed-pin validation.
+allocated or grid launched. Malformed pins exit 1. A missing PDK pin,
+unknown or mismatched PDK identity, or tool version drift exits 3.
+Both commands accept `--allow-toolchain-drift` for the ngspice and Python
+version floors. After checking versions, each command runs an ngspice
+operating-point probe of both SG13G2 HV compact models. A model load
+failure exits 1. [Model setup and commands](../README.md)
+
 `selftest` still writes no evidence record.
 
 **Behaviour change.** Earlier versions of this core
@@ -230,8 +229,8 @@ selection error) than it did before.
 
 ### Recording a subset of the PVT matrix
 
-The mandated matrix is at least three process corners at -40/27/125 C and
-nominal supply +/-10 %, with every process/temperature/supply tuple present
+The SG13G2 matrix requires tt/ff/ss/fs/sf at -40/27/125 C and
+nominal sink termination supply +/-5 %, with every process/temperature/supply tuple present
 (`report.matrix_conformance`). A **recorded** `run` whose selected points
 fall short of that is refused — one-line `error:` naming the gaps, exit 2 —
 unless it carries a nonblank justification:

@@ -94,6 +94,44 @@ def ngspice_version() -> str:
     return out.strip().splitlines()[0] if out.strip() else "unknown"
 
 
+def _osdi_commands(pdk: Pdk) -> list[str]:
+    # The HV corner card defines both the quasi-static and RF devices.
+    directory = absolute_path(pdk.path / "libs.tech/ngspice/osdi")
+    return [f"pre_osdi '{directory}/{model}.osdi'" for model in ("psp103", "psp103_nqs")]
+
+
+def check_hv_models(pdk: Pdk) -> dict[str, float]:
+    """Exercise both compact models before reserving a record or starting a grid."""
+    probe = "\n".join([
+        "SG13G2 HV model preflight",
+        f'.lib "{absolute_path(pdk.model_lib)}" mos_tt',
+        "Vgate gate 0 1.2",
+        "Vqs dqs 0 1",
+        "Vnqs dnqs 0 1",
+        "Xqs dqs gate 0 0 sg13_hv_nmos w=1u l=0.45u",
+        "Xnqs dnqs gate 0 0 sg13_hv_nmos w=1u l=0.45u rfmode=1",
+        ".control", *_osdi_commands(pdk), "op",
+        "let m_qs = -i(vqs)", "let m_nqs = -i(vnqs)",
+        "print m_qs", "print m_nqs", ".endc", ".end", "",
+    ])
+    result = subprocess.run(
+        [NGSPICE, "-n", "-b"], input=probe, capture_output=True, text=True,
+        errors="replace", timeout=30, check=False,
+    )
+    output = result.stdout + "\n" + result.stderr
+    currents = parse_measurements(output)
+    diagnostic = next((line for line in output.splitlines() if _ERROR_RE.match(line)), "")
+    both_conduct = all(0 < currents.get(key, 0) < math.inf for key in ("qs", "nqs"))
+    if result.returncode or diagnostic or not both_conduct:
+        detail = diagnostic or f"ngspice exit {result.returncode}, probe currents {currents}"
+        raise ValueError(
+            f"SG13G2 OSDI load failed: {detail}\n"
+            f"Build psp103.osdi and psp103_nqs.osdi for this ngspice under "
+            f"{pdk.path}/libs.tech/ngspice/osdi (see sim/README.md)."
+        )
+    return currents
+
+
 def compose_deck(
     tb: Testbench,
     pdk: Pdk,
@@ -163,6 +201,7 @@ def compose_deck(
         "",
         "* ---- measurement ----------------------------------------------------",
         ".control",
+        *_osdi_commands(pdk),
         "set numdgt=10",
         "set noaskquit",
     ]
@@ -291,7 +330,7 @@ def run_point(
     started = time.monotonic()
     try:
         proc = subprocess.run(
-            [NGSPICE, "-b", str(deck_path)],
+            [NGSPICE, "-n", "-b", str(deck_path)],
             capture_output=True,
             text=True,
             timeout=timeout_s,

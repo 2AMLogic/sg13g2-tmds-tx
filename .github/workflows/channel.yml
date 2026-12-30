@@ -1,0 +1,21 @@
+name: TMDS channel
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  channel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sha256sum -c rtl/SHA256SUMS
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r verification/requirements.txt
+          . .venv/bin/activate
+          make -C verification

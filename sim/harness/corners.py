@@ -44,8 +44,8 @@ from dataclasses import dataclass, field
 # requirement explicitly; these are reasonable open-PDK defaults to start
 # from, not a substitute for that statement.
 DEFAULT_TEMPERATURES_C: tuple[float, ...] = (-40.0, 27.0, 125.0)
-DEFAULT_SUPPLY_TOLERANCE: float = 0.10  # +/-10 %
-DEFAULT_NOMINAL_SUPPLY_V: float = 1.2   # draft nominal supply (README target table)
+DEFAULT_SUPPLY_TOLERANCE: float = 0.05  # external sink termination, +/-5 %
+DEFAULT_NOMINAL_SUPPLY_V: float = 3.3   # AVCC at the receiver
 
 #: Device families in the order their ``.lib`` sections are included in the
 #: generated deck (see runner.compose_deck). The generic core sweeps only
@@ -69,11 +69,11 @@ class Corner:
 #: if this PDK's model library uses different ones, edit the tuples below
 #: rather than the surrounding mechanics.
 CORNERS: dict[str, Corner] = {
-    "tt": Corner("tt", ("tt",), "typical NMOS / typical PMOS"),
-    "ff": Corner("ff", ("ff",), "fast NMOS / fast PMOS"),
-    "ss": Corner("ss", ("ss",), "slow NMOS / slow PMOS"),
-    "fs": Corner("fs", ("fs",), "fast NMOS / slow PMOS"),
-    "sf": Corner("sf", ("sf",), "slow NMOS / fast PMOS"),
+    "tt": Corner("tt", ("mos_tt",), "typical NMOS / typical PMOS"),
+    "ff": Corner("ff", ("mos_ff",), "fast NMOS / fast PMOS"),
+    "ss": Corner("ss", ("mos_ss",), "slow NMOS / slow PMOS"),
+    "fs": Corner("fs", ("mos_fs",), "fast NMOS / slow PMOS"),
+    "sf": Corner("sf", ("mos_sf",), "slow NMOS / fast PMOS"),
 }
 
 CORNER_SETS: dict[str, tuple[str, ...]] = {
@@ -229,7 +229,7 @@ def supply_points(
     ]
 
 
-def _format_supply(vdd: float) -> str:
+def format_supply(vdd: float) -> str:
     """Shortest fixed-point text of ``vdd`` with >= 2 and <= 6 decimals."""
     text = f"{vdd:.6f}".rstrip("0")
     whole, _, frac = text.partition(".")
@@ -277,7 +277,7 @@ class PvtPoint:
         supplies are exact to two decimals (the defaults) keep their
         historical ids.
         """
-        return f"{self.corner.name}_{self.temp_c:g}c_{_format_supply(self.vdd)}v"
+        return f"{self.corner.name}_{self.temp_c:g}c_{format_supply(self.vdd)}v"
 
     def as_dict(self) -> dict:
         return {

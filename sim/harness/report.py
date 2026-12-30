@@ -54,7 +54,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from . import HARNESS_VERSION, UPSTREAM_PATTERN
-from .corners import DEFAULT_SUPPLY_TOLERANCE, DEFAULT_TEMPERATURES_C
+from .corners import CORNER_SETS, DEFAULT_TEMPERATURES_C, format_supply, supply_points
 from .evidence import BaseExtensions
 from .pdk import Pdk
 from .runner import PointResult
@@ -79,10 +79,6 @@ RAW_EVIDENCE_COMMITTED = "committed"
 RAW_EVIDENCE_LOCAL = "local"
 RAW_EVIDENCE_MODES = (RAW_EVIDENCE_COMMITTED, RAW_EVIDENCE_LOCAL)
 _SIM_DIR = Path(__file__).resolve().parent.parent
-
-#: Minimum number of distinct process corners for the matrix to count as
-#: "full" without a written justification.
-MIN_PROCESS_CORNERS = 3
 
 #: Maximum number of absent tuples listed in coverage metadata; the exact
 #: total is always reported separately.
@@ -517,7 +513,7 @@ def _tuple_coverage(tuples: set, expected: set) -> dict:
 
 
 def _fmt_tuple(sample: dict) -> str:
-    return f"{sample['corner']}/{sample['temp_c']:g} C/{sample['vdd']:.2f} V"
+    return f"{sample['corner']}/{sample['temp_c']:g} C/{format_supply(sample['vdd'])} V"
 
 
 def _coverage_from_record(record: dict) -> dict | None:
@@ -615,12 +611,8 @@ def matrix_conformance(tb: Testbench, points) -> dict:
     process = {p.corner.name for p in points}
 
     required_temps = {round(t, 6) for t in DEFAULT_TEMPERATURES_C}
-    nominal = tb.nominal_supply_v
-    required_supplies = {
-        round(nominal * (1.0 - DEFAULT_SUPPLY_TOLERANCE), 6),
-        round(nominal, 6),
-        round(nominal * (1.0 + DEFAULT_SUPPLY_TOLERANCE), 6),
-    }
+    required_supplies = set(supply_points(tb.nominal_supply_v))
+    required_process = set(CORNER_SETS["mos"])
 
     missing: list[str] = []
     if not required_temps <= temps:
@@ -629,21 +621,16 @@ def matrix_conformance(tb: Testbench, points) -> dict:
         )
     if not required_supplies <= supplies:
         missing.append(
-            "supply: missing " + ", ".join(f"{v:.2f} V" for v in sorted(required_supplies - supplies))
+            "supply: missing " + ", ".join(f"{format_supply(v)} V" for v in sorted(required_supplies - supplies))
         )
-    if len(process) < MIN_PROCESS_CORNERS:
-        missing.append(
-            f"process: only {len(process)} corner(s) ({', '.join(sorted(process))}); "
-            f"at least {MIN_PROCESS_CORNERS} expected"
-        )
+    if not required_process <= process:
+        missing.append("process: missing " + ", ".join(sorted(required_process - process)))
 
-    # Tuple coverage: every observed process must appear at every required
-    # temperature/supply, and the observed axes must form a full Cartesian
-    # product (holes involving extra temperatures/supplies count too).
+    # Include both the required grid and any extra axis levels in the run.
     tuples = {(p.corner.name, round(p.temp_c, 6), round(p.vdd, 6)) for p in points}
     expected = {
         (c, t, v)
-        for c in process
+        for c in (required_process | process)
         for t in (required_temps | temps)
         for v in (required_supplies | supplies)
     }
@@ -908,7 +895,7 @@ def render_markdown(record: dict) -> str:
         "- **Corner matrix run**:",
         "  - Process: " + ", ".join(c["name"] for c in grid["corners"]),
         "  - Temperature: " + ", ".join(f"{t:g} C" for t in grid["temperatures_c"]),
-        "  - Supply: " + ", ".join(f"{v:.2f} V" for v in grid["supplies_v"]),
+        "  - Supply: " + ", ".join(f"{format_supply(v)} V" for v in grid["supplies_v"]),
         f"  - Requested matrix coverage: {grid['points']} points requested",
         (f"  - Completed result coverage: {grid['points_ok']} of "
          f"{grid['points']} requested points completed"
