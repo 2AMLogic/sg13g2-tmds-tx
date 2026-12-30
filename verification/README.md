@@ -31,3 +31,5 @@ timing closure requires physical implementation.
 
 The analog fixture has its own ngspice preflight regression and PVT
 selftest. Results are append-only. [Analog setup](../sim/README.md)
+
+[Recorded channel and HV results](records/20261230-e157f67.md)

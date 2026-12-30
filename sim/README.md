@@ -69,3 +69,5 @@ compares measurements at fixed temperature and supply. Both grids' logs
 are retained under the printed scratch directory. The preflight regression
 uses temporary variant directories to exercise missing and mismatched
 identity, a missing library, and a loadable library of the wrong device type.
+
+[Recorded switching samples, full selftest grid and preflight outcomes](../verification/records/20261230-e157f67.md)
