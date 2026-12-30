@@ -213,9 +213,16 @@ corner selection and PDK resolution and before any scratch workspace is
 allocated or grid launched. Malformed pins exit 1. A missing PDK pin,
 unknown or mismatched PDK identity, or tool version drift exits 3.
 Both commands accept `--allow-toolchain-drift` for the ngspice and Python
-version floors. After checking versions, each command runs an ngspice
-operating-point probe of both SG13G2 HV compact models. A model load
-failure exits 1. [Model setup and commands](../README.md)
+version floors. Each command then runs an ngspice operating-point probe of
+both SG13G2 HV compact models, after its other inputs are validated (for
+`run`: evidence policy, grid and record arguments) and before any workspace
+or evidence is allocated. A model load failure exits 1.
+[Model setup and commands](../README.md)
+
+The probe and every grid point run with `SPICE_SCRIPTS` set to
+`harness/ngspice-scripts/`, whose `spinit` loads nothing. `ngspice -n` skips
+only `.spiceinit`, so a host `spinit` could otherwise preload models in place
+of the selected PDK's. It also means XSPICE code models are not loaded.
 
 `selftest` still writes no evidence record.
 

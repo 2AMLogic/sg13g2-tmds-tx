@@ -48,8 +48,10 @@ For an existing installation, export `IHP_PDK_PATH` to the identified
 variant directory, or set `PDK_ROOT` to its parent and `PDK=ihp-sg13g2`.
 Each command checks the revision and runs a DC operating point with one HV
 NMOS in each of the card's QS and NQS modes. It requires nonzero drain
-current from both. The probe and transients use `ngspice -n -b` and
-explicit `pre_osdi` paths in their decks.
+current from both. The probe and transients use `ngspice -n -b`, a
+harness-owned system startup file (`SPICE_SCRIPTS`) that loads nothing, and
+explicit `pre_osdi` paths in their decks, so host-preloaded models cannot
+stand in for the selected PDK's.
 
 ## Reproduce
 
@@ -68,6 +70,8 @@ repeats all 45 points with every process label selecting `mos_tt`, then
 compares measurements at fixed temperature and supply. Both grids' logs
 are retained under the printed scratch directory. The preflight regression
 uses temporary variant directories to exercise missing and mismatched
-identity, a missing library, and a loadable library of the wrong device type.
+identity, a missing library, and a loadable library of the wrong device type,
+including with a host `spinit` that preloads working libraries. It also checks
+that configuration and usage errors are reported before any model probe.
 
 [Recorded switching samples, full selftest grid and preflight outcomes](../verification/records/20261230-e157f67.md)

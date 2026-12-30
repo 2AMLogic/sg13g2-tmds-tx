@@ -62,6 +62,14 @@ ACCEPTED_EXIT_CODES = frozenset({0})
 
 ExtraSubckts = Callable[[Pdk], list[str]]
 
+# ``-n`` does not skip the system spinit, so point ngspice at our own.
+_SPICE_SCRIPTS = Path(__file__).resolve().parent / "ngspice-scripts"
+
+
+def _simulation_env() -> dict[str, str]:
+    """Environment for every simulation: no host-preloaded compact models."""
+    return {**os.environ, "SPICE_SCRIPTS": str(_SPICE_SCRIPTS)}
+
 
 def absolute_path(path: Path | str) -> Path:
     """Absolute form of ``path``, anchored at the caller's current directory.
@@ -116,7 +124,7 @@ def check_hv_models(pdk: Pdk) -> dict[str, float]:
     ])
     result = subprocess.run(
         [NGSPICE, "-n", "-b"], input=probe, capture_output=True, text=True,
-        errors="replace", timeout=30, check=False,
+        errors="replace", timeout=30, check=False, env=_simulation_env(),
     )
     output = result.stdout + "\n" + result.stderr
     currents = parse_measurements(output)
@@ -336,6 +344,7 @@ def run_point(
             timeout=timeout_s,
             cwd=workdir,
             check=False,
+            env=_simulation_env(),
         )
         output = proc.stdout + "\n" + proc.stderr
         returncode = proc.returncode

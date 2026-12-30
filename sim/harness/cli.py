@@ -235,7 +235,8 @@ def _toolchain_preflight(
 
     Returns ``(ngspice_version, toolchain_summary)`` when simulation may
     proceed, else the exit code to return (diagnostic already printed).
-    The pinned PDK identity and HV models are required on every run.
+    The pinned PDK identity is required on every run. The HV models are
+    probed separately (:func:`_model_preflight`), after input validation.
     ``allow_drift`` applies to tool versions.
     ``warn_on_override`` prints the drift when it is overridden (for
     commands with no saved Environment section to record it in).
@@ -274,13 +275,22 @@ def _toolchain_preflight(
               "drift below.", file=sys.stderr)
         for drift in drifts:
             print(f"  - {drift}", file=sys.stderr)
+    return ngspice, toolchain_mod.summary(drifts, pins, allowed=allow_drift)
+
+
+def _model_preflight(pdk) -> bool:
+    """Probe the selected PDK's HV models; False (after printing why) on failure.
+
+    This launches ngspice, so call it only once the run's inputs are valid,
+    and before any workspace or evidence bundle is allocated.
+    """
     try:
         currents = check_hv_models(pdk)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         print(f"error: HV model preflight: {exc}", file=sys.stderr)
-        return 1
+        return False
     print(f"sg13_hv_nmos model probe: QS {currents['qs']:g} A, NQS {currents['nqs']:g} A")
-    return ngspice, toolchain_mod.summary(drifts, pins, allowed=allow_drift)
+    return True
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -334,6 +344,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     args.supersedes = (args.supersedes or "").strip()
     if not args.no_write and not _supersedes_ok(tb, args.supersedes):
         return 2
+    if not _model_preflight(pdk):
+        return 1
 
     started = _dt.datetime.now(_dt.timezone.utc)
     git = git_provenance(SIM_DIR.parent)
@@ -528,6 +540,8 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
     normal_points = build_grid(normal, temperatures, supplies)
     sabotaged_points = build_grid(sabotaged, temperatures, supplies)
+    if not _model_preflight(pdk):
+        return 1
 
     # One exclusive workspace per invocation, with the two grids as children,
     # so concurrent selftests never share a deck.
