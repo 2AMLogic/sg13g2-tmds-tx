@@ -1,0 +1,4 @@
+* Harness-owned ngspice system startup file, selected through SPICE_SCRIPTS.
+* It intentionally loads nothing: `-n` skips only .spiceinit, and a host spinit
+* can preload OSDI libraries that take precedence over the selected PDK's.
+* Each deck loads its own models with `pre_osdi`.

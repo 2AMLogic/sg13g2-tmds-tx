@@ -1,0 +1,5 @@
+{
+  "name": "ihp",
+  "default_variant": "ihp-sg13g2",
+  "model_lib": "libs.tech/ngspice/models/cornerMOShv.lib"
+}

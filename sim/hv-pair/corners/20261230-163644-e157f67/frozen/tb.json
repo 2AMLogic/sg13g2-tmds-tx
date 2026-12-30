@@ -1,0 +1,39 @@
+{
+  "name": "hv-pair",
+  "claim": "The SG13G2 HV pair alternates output polarity at the 742.5 Mb/s stimulus cadence.",
+  "netlist_provenance": "schematic (hand-written transistor-level fixture)",
+  "netlist": "pair.spice",
+  "nominal_supply_v": 3.3,
+  "supply_tolerance": 0.05,
+  "temperatures_c": [-40, 27, 125],
+  "corners": ["tt", "ff", "ss", "fs", "sf"],
+  "analyses": [
+    "tran 5p 5.4n",
+    "let diff = v(txp) - v(txn)",
+    "meas tran d0 find diff at=0.6734n",
+    "meas tran d1 find diff at=2.0202n",
+    "meas tran d2 find diff at=3.3670n",
+    "meas tran d3 find diff at=4.7138n",
+    "meas tran tail find v(tail) at=3.3670n",
+    "meas tran t1 when diff=0 fall=1",
+    "meas tran t2 when diff=0 rise=1",
+    "meas tran t3 when diff=0 fall=2"
+  ],
+  "measure": {
+    "diff0_v": "d0",
+    "diff1_v": "d1",
+    "diff2_v": "d2",
+    "diff3_v": "d3",
+    "tail_v": "tail",
+    "ui1_ns": "(t2 - t1) * 1e9",
+    "ui2_ns": "(t3 - t2) * 1e9"
+  },
+  "checks": {
+    "diff0_v": {"min": 0.001},
+    "diff1_v": {"max": -0.001},
+    "diff2_v": {"min": 0.001},
+    "diff3_v": {"max": -0.001},
+    "ui1_ns": {"min": 1.33, "max": 1.36},
+    "ui2_ns": {"min": 1.33, "max": 1.36}
+  }
+}
