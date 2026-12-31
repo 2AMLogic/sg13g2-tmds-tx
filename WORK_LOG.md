@@ -10,6 +10,11 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ## Entries
 
+### 2026-12-31
+
+- **PR #4**: spec: target specification and DR-0001 (proposed)
+- **Issue #1** (closed): Take the draft target spec through EE and market review. Ratification remains pending.
+
 ### 2026-12-30
 
 - **PR #5**: docs: update ratification instructions for direct two-key merge
