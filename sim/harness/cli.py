@@ -26,8 +26,8 @@ this file:
               harness's own negative control; see corners.sabotage's
               docstring for what it catches. Runs the same toolchain pin
               preflight as ``run`` (after corner/PDK resolution, before any
-              workspace or grid); --allow-toolchain-drift overrides drift
-              with a printed warning but never malformed pins.
+              workspace or grid). Tool version drift can be overridden with a
+              warning. The SG13G2 identity and OSDI probe are required.
 
 Scratch workspaces: every ``run`` / ``selftest`` invocation simulates in its
 own freshly created directory under the scratch parent -- ``--workdir`` when
@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import difflib
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -93,7 +94,7 @@ from .report import (
     write_netlist_snapshot,
     write_record,
 )
-from .runner import NgspiceMissing, absolute_path, ngspice_version, run_grid
+from .runner import NgspiceMissing, absolute_path, check_hv_models, ngspice_version, run_grid
 from .testbench import discover, freeze, load
 
 SIM_DIR = Path(__file__).resolve().parent.parent
@@ -234,8 +235,9 @@ def _toolchain_preflight(
 
     Returns ``(ngspice_version, toolchain_summary)`` when simulation may
     proceed, else the exit code to return (diagnostic already printed).
-    Malformed pins are never bypassable; drift is refused unless
-    ``allow_drift``. Absent pin files keep the unpinned semantics.
+    The pinned PDK identity is required on every run. The HV models are
+    probed separately (:func:`_model_preflight`), after input validation.
+    ``allow_drift`` applies to tool versions.
     ``warn_on_override`` prints the drift when it is overridden (for
     commands with no saved Environment section to record it in).
     """
@@ -252,7 +254,18 @@ def _toolchain_preflight(
               "Fix sim/toolchain.json (or remove the bad key); nothing was simulated.",
               file=sys.stderr)
         return 1
-    drifts = toolchain_mod.check(pdk.version, ngspice, sys.version.split()[0], pins)
+    revision = pins.get("pdk_version")
+    try:
+        installed = pdk.version
+    except (OSError, UnicodeError) as exc:
+        print(f"error: cannot read PDK identity from {pdk.path}/SOURCES: {exc}", file=sys.stderr)
+        return 3
+    if not revision or installed == "unknown" or installed != revision:
+        print(f"error: PDK identity mismatch: {pdk.path}/SOURCES reports {installed!r}, "
+              f"expected {revision!r} from sim/toolchain.json. "
+              "Install the pinned IHP release as described in sim/README.md.", file=sys.stderr)
+        return 3
+    drifts = toolchain_mod.check(installed, ngspice, sys.version.split()[0], pins)
     if drifts and not allow_drift:
         print(toolchain_mod.format_drifts(drifts), file=sys.stderr)
         return 3
@@ -265,6 +278,21 @@ def _toolchain_preflight(
     return ngspice, toolchain_mod.summary(drifts, pins, allowed=allow_drift)
 
 
+def _model_preflight(pdk) -> bool:
+    """Probe the selected PDK's HV models; False (after printing why) on failure.
+
+    This launches ngspice, so call it only once the run's inputs are valid,
+    and before any workspace or evidence bundle is allocated.
+    """
+    try:
+        currents = check_hv_models(pdk)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"error: HV model preflight: {exc}", file=sys.stderr)
+        return False
+    print(f"sg13_hv_nmos model probe: QS {currents['qs']:g} A, NQS {currents['nqs']:g} A")
+    return True
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     try:
         tb = load(args.experiment)
@@ -272,7 +300,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    corners = _select_corners(args, tb)
+    if args.nominal:
+        corners = resolve_corners(["tt"])
+        temperatures = (27.0,)
+        supplies = [tb.nominal_supply_v]
+    else:
+        corners = _select_corners(args, tb)
+        temperatures = tb.temperatures_c
+        supplies = supply_points(tb.nominal_supply_v, tb.supply_tolerance)
     if corners is None:
         return 2
 
@@ -298,8 +333,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         corners = sabotage(corners)
         args.no_write = True  # a sabotaged run must never enter the evidence tree
 
-    temperatures = tb.temperatures_c
-    supplies = supply_points(tb.nominal_supply_v, tb.supply_tolerance)
     points = build_grid(corners, temperatures, supplies)
     try:  # before any record/bundle is reserved or worker launched
         check_unique_artifact_ids(points)
@@ -311,6 +344,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     args.supersedes = (args.supersedes or "").strip()
     if not args.no_write and not _supersedes_ok(tb, args.supersedes):
         return 2
+    if not _model_preflight(pdk):
+        return 1
 
     started = _dt.datetime.now(_dt.timezone.utc)
     git = git_provenance(SIM_DIR.parent)
@@ -505,6 +540,8 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
     normal_points = build_grid(normal, temperatures, supplies)
     sabotaged_points = build_grid(sabotaged, temperatures, supplies)
+    if not _model_preflight(pdk):
+        return 1
 
     # One exclusive workspace per invocation, with the two grids as children,
     # so concurrent selftests never share a deck.
@@ -529,6 +566,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
             print(f"FAIL: {label} grid incomplete or failed — {problem}; "
                   f"diagnostics kept in {workdir}", file=sys.stderr)
             return 1
+        print(f"{label}: {len(results)}/{len(points)} points ok")
     normal_sensitivity = axis_sensitivity(normal_results, measure_names)
     sabotaged_sensitivity = axis_sensitivity(sabotaged_results, measure_names)
 
@@ -587,9 +625,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="run a testbench's PVT grid")
     p_run.add_argument("experiment", help="sim/<experiment-slug>/ (or its testbench/ dir)")
-    p_run.add_argument("--corners", default=None,
-                       help="comma-separated corner or corner-set names; overrides the "
-                            "manifest's 'corners' (default: the manifest's selection)")
+    selection = p_run.add_mutually_exclusive_group()
+    selection.add_argument("--nominal", action="store_true",
+                           help="one point at tt, 27 C and the manifest's nominal supply")
+    selection.add_argument("--corners", default=None,
+                           help="comma-separated corner or corner-set names; overrides the "
+                                "manifest's 'corners' (default: the manifest's selection)")
     p_run.add_argument("--jobs", type=_int_at_least(1), default=1)
     p_run.add_argument("--num-threads", type=_int_at_least(0), default=0)
     p_run.add_argument("--workdir", default="",
@@ -618,8 +659,7 @@ def build_parser() -> argparse.ArgumentParser:
                             help="parent directory for this selftest's own scratch "
                                  "workspace (default: sim/<slug>/_selftest/)")
     p_selftest.add_argument("--allow-toolchain-drift", action="store_true",
-                            help="proceed despite toolchain drift (printed as a warning; "
-                                 "malformed pins still fail)")
+                            help="allow ngspice/Python version drift with a warning")
     p_selftest.set_defaults(func=cmd_selftest)
 
     return parser

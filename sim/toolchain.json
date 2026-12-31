@@ -1,0 +1,6 @@
+{
+  "_source": "IHP-GmbH/IHP-Open-PDK v0.3.0, identified by the Git commit in the variant's SOURCES file",
+  "pdk_version": "5cccb161f7492697cfa52eb14dc03beb00bdca9e",
+  "ngspice_min_major": 47,
+  "python_min": "3.10"
+}

@@ -31,10 +31,11 @@ Design stage: spec
      — describing what this repo has produced and recorded evidence for, never
      what it is aiming at. One token; not a range, not a hedge, not prose. -->
 
-**Just opened, specification phase.** Nothing is designed yet, nothing has been
-taped out, and nothing has been measured.
-
-**What does not exist yet:** no pinned 8b/10b encoder RTL, no 10:1 serializer, no `sg13_hv` open-drain CML driver schematic, and no layout. `sim/harness/` has not run IHP SG13G2 models yet (issue #2).
+The pinned GF180 channel RTL runs in cocotb with Icarus at the 720p60
+cadence. An ngspice fixture exercises SG13G2 HV switching with external
+50 Ω terminations. The transistor-level driver design, layout and physical
+timing verification are pending. [Digital regression](verification/README.md)
+· [HV transient and corner selftest](sim/README.md)
 
 **Not being built yet, and what it waits on:**
 
@@ -71,11 +72,11 @@ differs from this draft table, notably on the power bound (see
 [DR-0001](spec/decision-records/DR-0001-target-spec.md)), and is not ratified.
 
 Issue #1 takes this target spec through review. A separate EE reviewer and a
-separate market reviewer, neither the author of the PR or of the design, read centrally pinned
-instructions and record their reviews against the PR's current head; the
-operator then ratifies, and the `2am/ratification` status turns green. The
-review instructions are not stored in this repo, and a new push to the PR
-starts the reviews over.
+separate market reviewer, neither the author of the PR or of the design, read
+centrally pinned instructions and record their reviews against the PR's current
+head. The PR can merge once both reviews approve that head and the usual
+Loom merge requirements are met. The operator has a 24-hour post-merge veto.
+A new push to the PR restarts both reviews.
 
 ## Repo layout
 

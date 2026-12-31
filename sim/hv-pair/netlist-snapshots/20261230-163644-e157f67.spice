@@ -1,0 +1,16 @@
+* Frozen netlist snapshot for record 20261230-163644-e157f67
+* sha256     : 1bc21ee99c3260fabf8fa8fc170395df0c32d985dcd42c83f1c5d0189cbc63f0
+* This is a verbatim copy taken at record time. Do not edit.
+* Bench fixtures: external sink termination, differential drive and ideal tail.
+Vavcc avcc 0 {vdd_val}
+Rp avcc txp 50
+Rn avcc txn 50
+Cp txp 0 1p
+Cn txn 0 1p
+Itail tail 0 10m
+Xp txp gp tail 0 sg13_hv_nmos w=10u l=0.45u m=8
+Xn txn gn tail 0 sg13_hv_nmos w=10u l=0.45u m=8
+
+.param ui=1/742.5Meg edge=40p
+Vgp gp 0 PULSE(1.2 2.4 {ui} {edge} {edge} {ui-edge} {2*ui})
+Vgn gn 0 PULSE(2.4 1.2 {ui} {edge} {edge} {ui-edge} {2*ui})
