@@ -98,15 +98,25 @@ The market reviewer should say whether 160 mW is acceptable for the product.
 
 ## Evidence needed before implementation signoff
 
-Nothing below exists yet.
+Already on `main`, from the harness and encoder bring-up (#2), as recorded in
+[`verification/records/20261230-e157f67.md`](../../verification/records/20261230-e157f67.md):
+
+- a cocotb + Icarus functional regression of the pinned encoder and serializer
+  RTL against an independent Python reference of DVI 1.0 §3.3 (no timing
+  closure);
+- an SG13G2 ngspice/OSDI transient of an `sg13_hv_nmos` pair into 50 Ω to
+  `AVCC`, with an ideal 10 mA tail and ideal gate pulses, over 45 PVT points.
+
+These are bring-up checks. Neither is recorded here as closing any spec row: the
+pair is a harness fixture, not the pad driver. The items below are still missing.
 
 - Every row of spec §3 and every case of §4.3, recorded under §6.
-- Harness and encoder bring-up (#2) and driver characterization (#3).
+- Driver characterization (#3).
 - The EE review's F7–F10 ask for pad-driver and serializer benches, pinned
   design snapshots, corner and mismatch results, stress traces, model/RTL/netlist
-  captures, timing, power, area, DRC and LVS reports. No transmitter design
-  exists, so none can be supplied with this target spec; every such row stays
-  unmet until its evidence is recorded.
+  captures, timing, power, area, DRC and LVS reports. No pad driver,
+  pre-driver or layout exists, so that evidence cannot be supplied with this
+  target spec; every such row stays unmet until its evidence is recorded.
 - A qualified HV junction reverse limit, without which S4 cannot close.
 - Confirmation from IHP, or an EE disposition, of: the conflict between [PS] and
   [MC]; HV limits at −40 and 125 °C (the 3.3 V statement is at 27 °C); HV

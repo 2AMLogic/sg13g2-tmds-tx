@@ -4,8 +4,8 @@ Status: proposed
 
 Rationale, changes from the README draft, source revisions and open evidence are
 in [`decision-records/DR-0001-target-spec.md`](decision-records/DR-0001-target-spec.md).
-This file states requirements. It records no result: nothing is designed or
-measured yet. Circuit topology is a design choice.
+This file states requirements. It records no result and marks no row as met.
+Circuit topology is a design choice.
 
 A DVI-mode transmitter only. Nothing here is HDMI-certified or HDMI-branded.
 
@@ -138,7 +138,7 @@ level and not a reliability qualification. Where neither supports a needed
 limit, the item is **open**: it cannot pass until a later decision record
 supplies a cited qualification.
 
-### 4.2 Limits (instantaneous, absolute value, every device connected directly or through a channel or resistor to a TX pad, and every pre-driver device)
+### 4.2 Limits (absolute value, instantaneous unless the row says otherwise; every device connected directly or through a channel or resistor to a TX pad, and every pre-driver device)
 
 | ID | Quantity | Limit |
 |---|---|---|
