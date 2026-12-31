@@ -4,8 +4,8 @@ Status: proposed
 
 Covers [`../target-spec.md`](../target-spec.md) (issue #1). It changes spec rows
 and bounds, so it needs both an EE review and a market review, by reviewers who
-authored neither the PR nor the design, on the same head; then operator
-ratification with `2am/ratification` green. None of that has happened yet.
+authored neither the PR nor the design, on the same head; the operator's role is
+a 24-hour post-merge veto. Ratification has not happened.
 
 ## Source revisions
 
@@ -14,7 +14,7 @@ ratification with `2am/ratification` green. None of that has happened yet.
 | This repository, README draft table | `53ecda411522404d7b5de78491e39bf0b6e9aa81` |
 | IHP-Open-PDK | release v0.3.0; files and hashes in spec §4.1. Read from the worker's installed copy (`.fetched-version` = `0.3.0`); [`sg13g2-serdes` `sim/pdk.json`](https://github.com/2AMLogic/sg13g2-serdes/blob/8079f4ad17da724b15b98450ce8065bcb91b08df/sim/pdk.json) pins the release tarball |
 | Sibling spec consulted for structure | `sky130-tmds-tx` `spec/target-spec.md` at `2a464b88cf940c6131150e0d932bd0b04cf946c1` (itself proposed) |
-| DVI 1.0 (DDWG, 1999) | cited from the authoring agent's knowledge; **the document was not re-read** |
+| DVI 1.0 (DDWG, 1999) | cited from the authoring agent's knowledge; not re-read by the author. The EE and market reviews of head `a78a331` report reading it and confirming the D2 constants; E2 (b) and §4.3/§4.7.4 citations come from the EE review |
 
 ## Changes from the README draft
 
@@ -25,7 +25,7 @@ ratification with `2am/ratification` green. None of that has happened yet.
 | 3 | Lower endpoint "250 Mb/s (VGA `25.175 MHz`)" | range 25.000–74.25 MHz; 25.175 MHz (251.75 Mb/s) inside it | the two draft numbers differ | clarification |
 | 4 | swing only | adds single-ended high `AVCC ± 10 mV`, off-state pad current `≤ 200 µA` | DC-coupled DVI levels; the second is derived from a 10 mV off level across 50 Ω | added |
 | 5 | — | inter-pair skew `≤ 0.20 T_pix` (E4), clock duty 45–55 % (R2), digital timing (T1), DRC/LVS (V1, V2) | a four-lane transmitter is not usable or signable without them. 45–55 % is a project number, not a DVI citation | added |
-| 6 | `\|VGS\| ≤ 1.65 / 3.3 V` (project rule) | full terminal-pair, junction, current and back-power limits (§4) | the rule covers gate-source only | tightened |
+| 6 | `\|VGS\| ≤ 1.65 / 3.3 V` (project rule) | full terminal-pair, junction, current and back-power limits (§4), 3.0 V HV / 1.6 V LV wherever [PS] does not state a value | the rule covers gate-source only | tightened |
 
 Rise/fall, intra-pair skew, swing, supplies, temperature and area bounds are
 unchanged.
@@ -58,18 +58,29 @@ The market reviewer should say whether 160 mW is acceptable for the product.
 ## Other decisions
 
 - **Operating limits, not breakdown.** `BVDSS ≥ 5.3 V` is a leakage test, so it
-  is not used. Consequence for design: with `AVCC` at 3.465 V and the core off,
-  no oxide may see the whole pad voltage; a terminal held at 0 V against a
-  3.465 V pad exceeds the 3.3 V limit by 165 mV. The topology that avoids this
-  is left to design.
-- **3.3 V for `L ≥ 0.6 µm`, 3.0 V below.** The process spec qualifies its 3.3 V
-  statement by gate length. This may cost speed; if short HV devices are needed
-  at 3.3 V, that needs better data and a new record.
-- **LV 1.65 V** follows the process spec and the project rule, although the
-  model card says 1.6 V. Excursions between the two need a disposition.
-- **Junction 3.465 V on HV** although the model card says `VDB_MAX = 1.6 V`.
-  A 1.6 V drain-bulk limit cannot coexist with a 3.3 V pad. This is the weakest
-  limit in the spec and needs EE judgement.
+  is not used.
+- **[PS] only where it speaks** (EE F1, F11). 3.3 V applies to HV `V_GS` at
+  27 °C (NMOS from 0.6 µm, PMOS from 0.5 µm) and 1.65 V to LV `V_GS` at 125 °C.
+  Other pairs and temperatures take the [MC] 3.0 / 1.6 V ceiling. Consequence
+  for design: with `AVCC` at 3.465 V and the core off, a terminal held at 0 V
+  against the pad exceeds 3.0 V by 465 mV. The topology that avoids this is left
+  to design.
+- **HV junctions are open, not limited** (EE F2). The earlier 3.465 V came from
+  the sink supply, not from junction data, and was removed. [MC] flags 1.6 V; a
+  3.3 V DC-coupled pad on a substrate-bulk NMOS exceeds it in normal operation.
+  Without data from IHP the macro cannot sign off S4. Ratifying this spec accepts
+  that open item; it does not waive it.
+- **Current lifetime claimed to 105 °C only** (EE F3). The electrical rows still
+  hold to 125 °C.
+- **Rail-rise test needs a disconnected source** (EE F4). A driven rail cannot
+  be held to 0.12 V.
+- **E4 split into E4 and E5** (EE F6). A legal character boundary may carry no
+  data transition, and a differential crossing can hide one-leg delay. E4 now
+  compares single-ended data legs on an aligned half-clock stimulus; E5 keeps the
+  former clock-lane bound of 0.20 `T_pix` as a phase deviation.
+- **Macro allocations, not TP2 compliance** (EE F12, F13). TP2 eye, network and
+  clock-jitter allocation (DVI Table 4-4, 0.25 UI) are
+  [issue #7](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/7).
 - **S4 forward 0.3 V, S5 1 µA, S6 0.12 V** are project numbers with no PDK
   citation.
 - **135-point grid** (supplies crossed independently), because pad stress and
@@ -79,18 +90,30 @@ The market reviewer should say whether 160 mW is acceptable for the product.
 - **E1/E2 measure settled levels**, so overshoot does not inflate swing; SOA
   still sees the overshoot.
 
+## Product limitations (market review of head `a78a331`)
+
+- The 74.25 MHz (720p60) ceiling is below DVI single link's 165 MHz.
+- E3 sits at the DVI limit, not at the tighter skew some shipping parts state.
+- No ESD target yet (below).
+
 ## Evidence needed before implementation signoff
 
 Nothing below exists yet.
 
 - Every row of spec §3 and every case of §4.3, recorded under §6.
 - Harness and encoder bring-up (#2) and driver characterization (#3).
+- The EE review's F7–F10 ask for pad-driver and serializer benches, pinned
+  design snapshots, corner and mismatch results, stress traces, model/RTL/netlist
+  captures, timing, power, area, DRC and LVS reports. No transmitter design
+  exists, so none can be supplied with this target spec; every such row stays
+  unmet until its evidence is recorded.
+- A qualified HV junction reverse limit, without which S4 cannot close.
 - Confirmation from IHP, or an EE disposition, of: the conflict between [PS] and
   [MC]; HV limits at −40 and 125 °C (the 3.3 V statement is at 27 °C); HV
   `V_DS`, `V_GD` and junction operating limits; hot-carrier, TDDB and NBTI
   lifetime, for which no data was found in the PDK.
 - Current-density limits at 125 °C junction: [PS] §2.15 is for 105 °C and no
-  derating is given. S5 as written does not prove lifetime at 125 °C.
+  derating is given. S5 claims no lifetime above 105 °C.
 - Confirmation that PSP model behaviour is valid in the unpowered and floating
   states of H2–H4, including leakage.
 - Re-reading DVI 1.0 to confirm the control codes, levels, skew limits and the
@@ -98,5 +121,6 @@ Nothing below exists yet.
 - RC extraction capability of `klt` for SG13G2, and a DRC deck coverage list.
 - ESD (HBM/CDM) and latch-up targets: **not specified here**. They depend on the
   pad-ring choice and need their own record before tapeout.
-- Clock-source jitter and the TMDS clock jitter limit: outside this block's
-  stimulus; a system-level item with `sg13g2-pll`.
+- TP2 eye, pad-to-connector network and TMDS clock jitter:
+  [issue #7](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/7), with
+  `sg13g2-pll` for the clock source.

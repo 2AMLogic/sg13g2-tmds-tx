@@ -77,12 +77,13 @@ A row passes only when every listed condition passes. "Sim" is ngspice via
 
 | ID | Row | Limit or expected behaviour | Conditions | Verification | Stretch |
 |---|---|---|---|---|---|
-| R1 | Supplies and temperature | All E, T, P and SOA rows hold over `VDD1V2` 1.2 V ± 10 %, `AVCC` 3.3 V ± 5 %, −40 to 125 °C | G135 | sim and STA per row | — |
+| R1 | Supplies and temperature | `VDD1V2` 1.2 V ± 10 %, `AVCC` 3.3 V ± 5 %, −40 to 125 °C; each row binds at the corners of §3.1 | §3.1 | sim and STA per row | — |
 | R2 | Data rate and forwarded clock | Data lanes at `10 × f_pix` for `f_pix` 25 to 74.25 MHz; clock lane at `f_pix` as in section 1, duty 45–55 % at the pads, fixed phase relative to character boundaries after reset (the phase is documented) | bench at 25, 25.175 and 74.25 MHz; duty: G135 at 25 and 74.25 MHz | bench bit-level capture; extracted sim for duty | 1.485 Gb/s, `f_pix` 148.5 MHz |
 | E1 | Differential swing and levels (**S**) | Single-ended low `AVCC − 600 mV` to `AVCC − 400 mV`; single-ended high within `AVCC ± 10 mV`; differential 800 to 1200 mVpp. Levels are the settled values (median of the central 20 % of the bit) on every bit following a run of at least 2 equal bits; the worst bit counts | G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | — |
-| E2 | 20–80 % rise and fall time (**S**) | `75 ps ≤ t_r, t_f ≤ 0.40 UI` (538 ps at 742.5 Mb/s) on `V_d`, data and clock lanes; 20 % and 80 % of the settled levels of E1; every edge | `C_load` 1.5 pF; also the lower bound with `C_load` = 0. G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | upper bound `0.30 UI` |
+| E2 | 20–80 % rise and fall time (**S**) | `75 ps ≤ t_r, t_f ≤ 0.40 UI` (538 ps at 742.5 Mb/s) on `V_d`, data and clock lanes, in both measurements: (a) DVI reference: half-clock character `1111100000` on every lane, 0 % and 100 % levels taken as the settled levels of that pattern (DVI 1.0 §4.7.4); (b) worst edge: PRBS on the data lanes, 20 % and 80 % of the settled levels of E1, every edge | `C_load` 1.5 pF; also the lower bound with `C_load` = 0. G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | upper bound `0.30 UI` |
 | E3 | Intra-pair skew (**S**) | `≤ 0.15 UI` and `≤ 200 ps` at 742.5 Mb/s (`≤ 0.15 UI` at lower rates): time between the 50 % crossings of `V+` and of `V−` for the same transition; worst edge | G135; section 2.3; extracted pair routing to the pads | extracted sim | `≤ 0.10 UI` |
-| E4 | Inter-pair skew | `≤ 0.20 T_pix` (2.69 ns at baseline) between the 50 % differential crossings of the same character boundary on any two of the four lanes | G135 | extracted sim | — |
+| E4 | Inter-pair skew, data lanes | `≤ 0.20 T_pix` (2.69 ns at baseline), worst over every two data lanes, either leg (`V+` or `V−`) of each, and both edge directions: the difference between the times the two single-ended pad signals cross 50 % of their own settled swing for the same nominal transition | all three data lanes driven with the aligned half-clock character `1111100000` at the serializer's 10-bit input; probed at each of the six data pads; G135 at 74.25 and 25 MHz | extracted sim | — |
+| E5 | Clock-to-data phase | for each clock leg and data leg, the measured offset between their 50 % crossings differs from the documented nominal phase (R2) by `≤ 0.20 T_pix`; both edge directions | the E4 stimulus with the clock lane running; G135 at 74.25 and 25 MHz | extracted sim | — |
 | D1 | Active-video coding and running disparity | Bit-exact with the DVI 1.0 TMDS encoder, against an independently written reference model: all 256 byte values from every reachable disparity state, and streams that drive disparity positive, negative and zero. Per-channel running disparity matches the model after every character | RTL and post-synthesis netlist | bench | — |
 | D2 | Blanking control symbols | With data enable low, the 10-bit character (written bit 9 to bit 0) for (C1, C0) is 00 → `1101010100`, 01 → `0010101011`, 10 → `0101010100`, 11 → `1010101011`; disparity resets to 0; the first active character after blanking matches the model. Channel mapping of section 1 | all four tokens on all three channels; reset and restart | bench, through the serializer | — |
 | D3 | Serialization | Every character appears on its lane LSB first, with no omitted, duplicated or slipped bit, with latency documented and equal on all lanes | bench at 25 and 74.25 MHz, including reset and restart | bench | — |
@@ -93,6 +94,27 @@ A row passes only when every listed condition passes. "Sim" is ngspice via
 | V2 | LVS | match (section 6) | final GDS | `klt lvs` | — |
 | S1–S6 | Output safe operating area | section 4 | section 4 | extracted sim | — |
 
+E1–E5 are **macro allocations**, referred to the pads with the §2.1 load. They
+are not DVI compliance: DVI 1.0 grades a transmitter at TP2 (§4.3, Figure 4-6),
+and passing separate level, edge and skew limits does not establish an eye
+opening. The pad-to-connector network, the TP2 eye test and the TMDS clock
+jitter budget belong to the integration record in
+[issue #7](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/7).
+
+### 3.1 Where each row binds
+
+Acceptance is one decision: every row passes at its corners below, on the same
+design revision.
+
+| Rows | Binding points |
+|---|---|
+| R2 duty, E1–E5 | G135 (rates as in the row), plus section 2.3 for **S** rows |
+| R2 rate and phase, D1–D3 | logic simulation; no PVT |
+| T1 | the three Liberty corners of §2.2 for `sg13g2_stdcell` paths. Every timing path through a transistor-level cell (at least any custom serializer stage, clock-lane generation, level shifter and pre-driver) is named in the evidence and swept by extracted sim over G135 |
+| P1 | NOM only for the limit; G135 power is reported, not graded |
+| S1–S6 | section 4.3 |
+| A1, V1, V2 | the final GDS; no PVT |
+
 ## 4. Output safe operating area
 
 ### 4.1 References
@@ -101,7 +123,7 @@ IHP-Open-PDK release **v0.3.0**, variant `ihp-sg13g2`.
 
 | Ref | Source | What it gives |
 |---|---|---|
-| [PS] | `libs.doc/doc/SG13G2_os_process_spec.pdf`, Rev. 1.2 (2023-12-20), sha256 `974d505886ee62932a50c52c22fbc290db4a70d8a7ce129c0ca8d7934aee160e` | §2.1–2.3: LV `V_GS ≤ 1.65 V` at 125 °C. §2.4, 2.6: HV NMOS `V_GS ≤ 3.3 V` (maximum) at 27 °C for `L_G ≥ 0.6 µm`. §2.4 `BVDSS` min 5.3 V, typ 6.1 V; §2.1 LV `BVDSS` min 2.0 V; junction breakdown 12 V typ. §2.15 current densities (11 years at 105 °C) |
+| [PS] | `libs.doc/doc/SG13G2_os_process_spec.pdf`, Rev. 1.2 (2023-12-20), sha256 `974d505886ee62932a50c52c22fbc290db4a70d8a7ce129c0ca8d7934aee160e` | §2.1–2.3: LV `V_GS ≤ 1.65 V` at 125 °C. §2.4, 2.6: HV NMOS `V_GS ≤ 3.3 V` (maximum) at 27 °C for `L_G ≥ 0.6 µm`. §2.5: the same for HV PMOS for `L_G ≥ 0.5 µm`. §2.4 `BVDSS` min 5.3 V, typ 6.1 V; §2.1 LV `BVDSS` min 2.0 V; junction breakdown 12 V typ. §2.15 current densities (11 years at 105 °C) |
 | [MC] | `libs.tech/ngspice/models/sg13g2_moshv_parm.lib` (sha256 `eea5bbed39184cb1e2654ae29425a9ed6ee2f2341d6cb76c472591c75237bd35`) and `sg13g2_moslv_parm.lib` (sha256 `cbf10b8453a18bb70b8ad0d6e40faa0937338e699b5460947a94900db6c92a6e`) | Simulator SOA-check values, off by default (`SWSOA = 0`). HV: `VGS/VGD/VGB/VDS_MAX` 3.0 V, `VDB/VSB_MAX` 1.6 V. LV: all 1.6 V |
 
 **Operating limits and breakdown ratings are different things.** `BVDSS` and
@@ -109,27 +131,47 @@ junction breakdown are leakage-threshold test values. They are **never** used as
 operating limits here, so the 5.3 V HV `BVDSS` does not license 3.465 V across
 any oxide.
 
-The two PDK sources disagree and neither publishes time-dependent data. The
-limits below are this project's operating limits, proposed for EE decision.
+The two PDK sources disagree and neither publishes time-dependent data. A [PS]
+value is used only for the device, terminal pair and temperature it states.
+Everywhere else the ceiling is the [MC] value, which is a simulator warning
+level and not a reliability qualification. Where neither supports a needed
+limit, the item is **open**: it cannot pass until a later decision record
+supplies a cited qualification.
 
 ### 4.2 Limits (instantaneous, absolute value, every device connected directly or through a channel or resistor to a TX pad, and every pre-driver device)
 
 | ID | Quantity | Limit |
 |---|---|---|
-| S1 | HV MOS `V_GS`, `V_GD`, `V_GB`, `V_DS`, with drawn `L ≥ 0.6 µm` | `≤ 3.3 V` [PS] |
-| S2 | The same, HV MOS with `L < 0.6 µm` | `≤ 3.0 V` [MC]; [PS] states no 3.3 V limit for these |
-| S3 | LV MOS `V_GS`, `V_GD`, `V_GB`, `V_DS` | `≤ 1.65 V` [PS] |
-| S4 | Source/drain-to-bulk junctions | reverse `≤ 3.465 V` for HV, `≤ 1.65 V` for LV; forward `≤ 0.3 V` |
-| S5 | Current: every wire, contact, via and resistor on an output path | average current `≤` the [PS] §2.15 value (resistors: §2.8, §2.9); every junction forward current `≤ 1 µA` |
-| S6 | Back-power and off-state (core unpowered, `AVCC` present) | each pad sinks `≤ 200 µA` in DC; `VDD1V2`, left floating with 100 kΩ to ground, stays `≤ 0.12 V` |
+| S1 | HV MOS `V_GS` only, at `T_j` = 27 °C: NMOS with drawn `L ≥ 0.6 µm`, PMOS with drawn `L ≥ 0.5 µm` | `≤ 3.3 V` [PS] |
+| S2 | Every other HV MOS case: `V_GD`, `V_GB`, `V_DS` at any length and temperature; `V_GS` at −40 or 125 °C, or below the S1 lengths | `≤ 3.0 V` [MC] |
+| S3 | LV MOS: `V_GS` at `T_j` = 125 °C; all other pairs and temperatures (`V_GD`, `V_GB`, `V_DS`, and `V_GS` at −40 and 27 °C) | `≤ 1.65 V` [PS] for the first; `≤ 1.6 V` [MC] for the rest |
+| S4 | Source/drain-to-bulk junctions | LV reverse `≤ 1.6 V` [MC]. HV reverse: `≤ 1.6 V` [MC] passes; above 1.6 V is **open** (no qualified limit, see below). Forward `≤ 0.3 V`, LV and HV |
+| S5 | Current: every wire, contact, via and resistor on an output path | average current `≤` the [PS] §2.15 value (resistors: §2.8, §2.9) for the actual drawn width and contact/via count; every junction forward current `≤ 1 µA` |
+| S6 | Back-power and off-state (core unpowered, `AVCC` present) | each pad sinks `≤ 200 µA` in DC; with the `VDD1V2` source disconnected and 100 kΩ from `VDD1V2` to ground, the rail stays `≤ 0.12 V` (at most 1.2 µA aggregate DC back-feed) |
 
 No time-at-overshoot allowance applies, because the PDK publishes none. Any
 other device type on a pad (HBT, MIM, ESD diode, taped-out IO cell) needs its
 own limits added through a decision record, with a citation, before use.
 
+**HV junctions (S4).** An NMOS on the p-substrate has its bulk at ground, so a
+drain on a pad sees a reverse bias equal to the pad voltage: up to `AVCC`
+3.465 V in normal high level and off-state, 1.865 V above the [MC] value, plus
+any hot-plug overshoot. [PS] gives only a 12 V typical breakdown, which is not an
+operating limit. The evidence lists, for every junction, its body connection
+(substrate, or the net tying the well) and worst-case reverse bias with case and
+point. S4, and therefore signoff, stays open for any HV junction above 1.6 V
+until a decision record cites a qualified limit.
+
+**Current lifetime (S5).** [PS] current densities are qualified for 11 years at
+105 °C and give no derating. A passing S5 check claims that lifetime only for
+`T_j ≤ 105 °C`. No current-density lifetime is claimed from 105 to 125 °C; that
+stays open until a supported derating is recorded. The 1 µA junction ceiling has
+no PDK basis: it is a project screening value meaning "no intended forward
+conduction", not a qualified latch-up or injection limit.
+
 Every run also reports, with `SWSOA = 1` or equivalent probing, each excursion
-beyond an [MC] value that is within S1–S4. These do not fail a row; each needs a
-written disposition at signoff.
+beyond an [MC] value that is within the S1 or S3 [PS] allowance. These do not
+fail a row; each needs a written disposition at signoff.
 
 ### 4.3 Scenarios
 
@@ -148,8 +190,9 @@ also run with 0 nH.
 
 N is graded over G135. O and H1–H4 are graded over the five MOS corners × three
 temperatures at `AVCC` max (15 points), with resistor corners as in 2.1. All of
-S1–S6 apply to every case, except that the S6 pad-current limit applies to H2,
-H3 at `VDD1V2` = 0 and H4. The evidence lists, per device and terminal pair, the
+S1–S5 apply to every case. S6 applies only to unpowered cases: its pad-current
+limit to H2, H3 at `VDD1V2` = 0 and H4; its rail-rise limit only to the H4
+variant with the source disconnected and the 100 kΩ load. The evidence lists, per device and terminal pair, the
 peak value, the case and the point where it occurred.
 
 ## 5. Active power boundary
@@ -168,7 +211,8 @@ peak value, the case and the point where it occurred.
 At the nominal 10 mA per lane, `P_AVCC` output current alone is
 `4 × 10 mA × 3.3 V = 132 mW`: 20 mW in the external terminations and 112 mW on
 die. The 160 mW limit therefore leaves 28 mW for the core and bias; this is a
-budget, not an estimate. Evidence reports `P_VDD1V2`, `P_AVCC`, the external
+budget, not an estimate. Each contribution is counted once: the termination
+power is part of `P_AVCC`, not added to it. Evidence reports `P_VDD1V2`, `P_AVCC`, the external
 termination power and on-die power (`P` minus termination power) separately.
 
 ## 6. Physical verification and evidence
@@ -192,7 +236,7 @@ the block adds on its pads. Bond pads and a surrounding pad ring are excluded.
   from the pads back through the pre-driver and serializer. A capacitance-only
   or schematic netlist does not pass an "extracted" row. If the tool cannot
   produce this, the row stays open and the gap is filed against the tool.
-- **Extracted skew and timing (E3, E4, T1):** section 3 limits on that netlist
+- **Extracted skew and timing (E3, E4, E5, T1):** section 3 limits on that netlist
   and on post-route parasitics; the evidence includes per-leg routed length,
   extracted R and C, and the measured skew.
 
