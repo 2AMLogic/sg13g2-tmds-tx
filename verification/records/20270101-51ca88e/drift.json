@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "mode": "check",
+  "report": "flow/encoder/synthesis.json",
+  "status": "drifted",
+  "checks": [
+    {
+      "field": "provenance.input.content_hash",
+      "expected": "sha256:ff658e3dbadbd865f2a2c1cd45b0445835ba6306596d2efffb4d453ab144bff7",
+      "actual": "sha256:ff658e3dbadbd865f2a2c1cd45b0445835ba6306596d2efffb4d453ab144bff7",
+      "match": true
+    },
+    {
+      "field": "provenance.deck.content_hash",
+      "expected": "sha256:7677a8918689f452e80405ad16a83e744709342574f2aedcc507c2758986b396",
+      "actual": "sha256:7677a8918689f452e80405ad16a83e744709342574f2aedcc507c2758986b396",
+      "match": true
+    },
+    {
+      "field": "parameters",
+      "expected": {},
+      "actual": {},
+      "match": true
+    },
+    {
+      "field": "defines",
+      "expected": {},
+      "actual": {},
+      "match": true
+    },
+    {
+      "field": "netlist_sha256",
+      "expected": "e6c6907e517272e4458ca90e61443b8d6527e7335ebbb03baeae9efdc1dd963c",
+      "actual": "cc711c2f476a7d092758601b82694beb33f286bddee9a7cf9c4b4400d7579ee6",
+      "match": false
+    }
+  ]
+}

@@ -69,3 +69,5 @@ without timing annotation. Icarus 13 warns about `ifnone` in the models'
 in a scratch copy, synthesizes it and requires the freshness check to
 reject the changed netlist. The test must then fail at the expected
 character on both faulty designs. Logs stay in `flow/build/d1-fault/`.
+
+[Recorded D1 results and fault controls](records/20270101-51ca88e.md)
