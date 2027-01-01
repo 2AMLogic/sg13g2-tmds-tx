@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import fcntl
 import hashlib
 import json
@@ -46,6 +47,11 @@ PDK_STAMP_SHA256 = hashlib.sha256(PDK_VERSION.encode()).hexdigest()
 # SHA-256 of every ngspice library the decks reach, taken from the upstream v0.3.0 tag.
 MODEL_PINS_PATH = HERE / f"models-v{PDK_VERSION}.json"
 MODEL_PINS = json.loads(MODEL_PINS_PATH.read_text())
+# ngspice reads an init file before the deck, so an extra option there changes the
+# solution of an identical deck. The requests ask klt for its one-thread pin only.
+SOLVER_INIT = ["set num_threads=1"]
+# Job states klt never leaves. Any other state means the client stopped waiting.
+FINAL_STATES = ("done", "failed", "timeout", "cancelled")
 EXTREMES = (("lo", "lo"), ("lo", "hi"), ("hi", "lo"), ("hi", "hi"))
 
 
@@ -133,11 +139,20 @@ def cmd_plan(args) -> int:
 
 
 def publish(work: Path, name: str, staged: Path) -> Path:
-    """Move a finished attempt to its permanent number. Published attempts never change."""
+    """Move a finished attempt to its permanent number. Published attempts never change.
+
+    Every attempt holds at least its log, and a rename never replaces a directory
+    with contents. If another download takes the number first, take the next one.
+    """
     parent = work / "out" / name
     parent.mkdir(parents=True, exist_ok=True)
-    number = 1 + max((int(p.name) for p in parent.iterdir()), default=0)
-    return staged.rename(parent / f"{number:03d}")
+    while True:
+        number = 1 + max((int(p.name) for p in parent.iterdir()), default=0)
+        try:
+            return staged.rename(parent / f"{number:03d}")
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
 
 
 def execute(work: Path, name: str, backend: str, *extra: str) -> tuple[int, Path]:
@@ -271,7 +286,11 @@ def cmd_submit(args) -> int:
 
 
 def cmd_fetch(args) -> int:
-    """Download each launched job once. --jobs adopts job ids launched from another host."""
+    """Download each launched job once. --jobs adopts job ids launched from another host.
+
+    A wait that ends before the job does is not a download. The next fetch
+    attaches to the same job again.
+    """
     # Without an import we can fetch published jobs even during a capacity wait.
     with job_lock(args.work) if args.jobs else nullcontext():
         planned, jobs = plan_snapshot(args)
@@ -321,8 +340,17 @@ class Attempt:
     report: dict
 
     @property
+    def remote(self) -> dict:
+        return mapping(mapping(self.report.get("environment")).get("remote"))
+
+    @property
     def job_id(self) -> str | None:
-        return mapping(mapping(self.report.get("environment")).get("remote")).get("job_id")
+        return self.remote.get("job_id")
+
+    @property
+    def finished(self) -> bool:
+        """Whether the fleet job had ended, so that attaching again can add nothing."""
+        return self.remote.get("state") in FINAL_STATES
 
 
 def mapping(value) -> dict:
@@ -343,8 +371,9 @@ def attempts(work: Path, jobs: dict[str, str] | None = None) -> dict[str, Attemp
 
     A grid request is answered only by the job saved for it, so a late download
     of a replaced job never counts, whatever its number. Until the saved job has
-    been downloaded the request has no attempt. A local request is answered by
-    its newest run.
+    ended and been downloaded the request has no attempt: klt also writes a report
+    when it stops waiting for a job that is still running. A local request is
+    answered by its newest run.
 
     Resolve this once per table or record. Later launches and downloads cannot
     change the rows or job metadata of a selection already made.
@@ -355,7 +384,8 @@ def attempts(work: Path, jobs: dict[str, str] | None = None) -> dict[str, Attemp
     for parent in sorted((work / "out").glob("*")):
         found = [read_attempt(p) for p in sorted(parent.iterdir(), key=lambda p: int(p.name))]
         if parent.name in grid:
-            found = [a for a in found if parent.name in jobs and a.job_id == jobs[parent.name]]
+            found = [a for a in found
+                     if parent.name in jobs and a.job_id == jobs[parent.name] and a.finished]
         if found:
             chosen[parent.name] = found[-1]
     return chosen
@@ -412,6 +442,24 @@ def verify_models(report: dict, unit: dict, completion: dict, backend: str) -> N
         raise reduce.RunError(f"executed model files are not {bench.PDK_VARIANT} {PDK_VERSION}")
 
 
+def verify_solver_init(report: dict, backend: str) -> str:
+    """Require the init file ngspice read on the executing host to be the bench's own.
+
+    The deck hash does not cover it. Every verified unit therefore ran with the same
+    settings, which is what makes two solver steps, or two hosts, comparable.
+    """
+    host = report["environment"]
+    if backend == "batch":
+        host = host["remote"]["worker_environment"]
+    init = host.get("ngspice_init")
+    if init is None:
+        raise reduce.RunError("the executing host recorded no ngspice init settings")
+    if init["lines"] != SOLVER_INIT:
+        raise reduce.RunError(f"ngspice init settings are not the bench's {SOLVER_INIT}: "
+                              f"{init['source']} {init['lines']}")
+    return "; ".join(init["lines"])
+
+
 def verified_outputs(work: Path, point: bench.Point, request: str,
                      attempt: Attempt | None) -> tuple[dict, bytes, str]:
     """Verify the runner's completion record and the exact bytes we will grade."""
@@ -450,12 +498,13 @@ def verified_outputs(work: Path, point: bench.Point, request: str,
             or any(row[field] != result[field] for field in row.keys() & result.keys())):
         raise reduce.RunError("report and completion record describe different executions")
     verify_models(report, row, completion, backend)
+    init = verify_solver_init(report, backend)
     outputs = {name: (unit / name).read_bytes() for name in bench.OUTPUTS}
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
     if sorted(key["outputs"]) != list(bench.OUTPUTS) or hashes != completion["output_sha256"]:
         raise reduce.RunError("measurements differ from klt output hashes")
     provenance = {"backend": backend, "attempt": attempt.path.name, "deck_sha256": digest, "netlist_sha256": netlist,
-                  "pads_sha256": hashes["pads.raw"], "scalars_sha256": hashes["scalars.txt"]}
+                  "ngspice_init": init, "pads_sha256": hashes["pads.raw"], "scalars_sha256": hashes["scalars.txt"]}
     return provenance, outputs["pads.raw"], outputs["scalars.txt"].decode("ascii")
 
 

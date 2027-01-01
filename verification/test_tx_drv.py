@@ -85,7 +85,8 @@ def measure(point, **changes):
     return reduce.reduce_run(point, scalars(point), synthetic_raw(point, **changes))
 
 
-WORKER = {"pdk": {"variant": bench.PDK_VARIANT, "install": {"version": "0.3.0"},
+INIT = {"source": "thread_pin", "lines": ["set num_threads=1"], "sha256": "sha256:" + "3" * 64}
+WORKER = {"ngspice_init": INIT, "pdk": {"variant": bench.PDK_VARIANT, "install": {"version": "0.3.0"},
                   "stamp_sha256": run.PDK_STAMP_SHA256, "stamp_scope": "executed",
                   "stamp_text": "store:0.3.0", "models_staged": False},
           "pdk_stamp_comparison": {"status": "match"}}
@@ -125,13 +126,14 @@ def completed(work, point, request, text=None, attempt="001", job_id="job-a", ou
            "host_resolved_files": None}
     environment = {}
     if backend == "local":
+        environment["ngspice_init"] = INIT
         row["host_resolved_files"] = files
         evidence["result"] = row
         if files:
             key["host_resolved"] = [{"target": f, "sha256": files["sha256"][f]} for f in DIRECT_MODELS]
     else:
         evidence["worker_pdk"] = {"variant": bench.PDK_VARIANT, "stamp_sha256": run.PDK_STAMP_SHA256}
-        environment["remote"] = {"job_id": job_id, "worker_environment": WORKER}
+        environment["remote"] = {"job_id": job_id, "state": "done", "worker_environment": WORKER}
         if out is None:
             run.set_job(work, request, job_id)
     (unit / "unit.json").write_text(json.dumps(evidence))
@@ -240,7 +242,7 @@ class Grid(unittest.TestCase):
 class Deck(unittest.TestCase):
     def test_local_step_changes_only_tran_maximum_and_keeps_grid_deck(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(run, "execute", return_value=(0, None)) as execute:
-            work = Path(tmp)
+            work = Path(tmp).resolve()  # as run.main does, TMPDIR may be a symlink
             for rate in bench.RATES_MHZ:
                 point = next(p for p in run.grid_points() if p.rate_mhz == rate and not p.c_load)
                 run.write_request(work, run.grid_request(point), [point], "batch")
@@ -765,7 +767,7 @@ class Execution(unittest.TestCase):
             args = SimpleNamespace(work=work, only=None, jobs=jobs, max_in_flight=1)
 
             def klt(argv, **_):
-                report = {"units": [], "environment": {"remote": {"job_id": "job-a"}}}
+                report = {"units": [], "environment": {"remote": {"job_id": "job-a", "state": "done"}}}
                 Path(argv[argv.index("--report-out") + 1]).write_text(json.dumps(report))
                 return SimpleNamespace(returncode=0)
 
@@ -775,6 +777,141 @@ class Execution(unittest.TestCase):
                 self.assertEqual(argv[argv.index("--attach") + 1], "job-a")
                 self.assertEqual(run.cmd_fetch(args), 0)
                 self.assertEqual(proc.call_count, 1)
+
+    def test_a_wait_that_ends_before_the_job_is_attached_again(self):
+        point = next(p for p in run.grid_points() if not p.c_load)
+        request = run.grid_request(point)
+        for state in ("running", "pending", "interrupted", None):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmp:
+                work, attached, ended = Path(tmp), [], False
+
+                def klt(argv, state=state, **_):
+                    self.assertNotIn("--submit-only", argv)
+                    attached.append(argv[argv.index("--attach") + 1])
+                    out = Path(argv[argv.index("-o") + 1])
+                    if ended:
+                        completed(work, point, request, out=out)
+                        return SimpleNamespace(returncode=0)
+                    # klt's report when it stops polling: every unit errored, job state kept.
+                    unit = {"id": point.unit_id, "status": "error", "error": {"code": "batch_poll_timeout"}}
+                    (out / "report.json").write_text(json.dumps({
+                        "backend": "batch", "status": "error", "units": [unit],
+                        "environment": {"remote": {"job_id": "job-a", "state": state}}}))
+                    return SimpleNamespace(returncode=4)
+
+                args = SimpleNamespace(work=work, only=None, jobs=None, max_in_flight=1)
+                with patch.object(run, "grid_points", return_value=[point]), \
+                        patch.object(run.subprocess, "run", side_effect=klt):
+                    run.cmd_plan(args)
+                    run.set_job(work, request, "job-a")
+                    self.assertNotEqual(run.cmd_fetch(args), 0)
+                    self.assertEqual(collect_one(work, point, request)["status"], "missing")
+                    ended = True
+                    self.assertEqual(run.cmd_fetch(args), 0)
+                    row = collect_one(work, point, request)
+                    self.assertEqual((row["status"], row["attempt"]), ("ok", "002"))
+                    self.assertEqual(run.cmd_fetch(args), 0)
+                self.assertEqual(attached, ["job-a", "job-a"])
+                self.assertEqual(run.load_jobs(work), {request: "job-a"})
+
+    def test_a_failed_job_is_final_and_its_units_are_errors(self):
+        point = run.grid_points()[0]
+        request = run.grid_request(point)
+        for state in ("failed", "timeout", "cancelled"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                report = completed(work, point, request).parent / "report.json"
+                edit(report, lambda d, s=state: (d["environment"]["remote"].update(state=s),
+                                                 d["units"][0].update(status="error")))
+                self.assertIn(request, run.attempts(work))
+                self.assertEqual(collect_one(work, point, request)["status"], "error")
+
+    def test_downloads_that_finish_together_are_both_published(self):
+        """Job A and its replacement B both choose number 001 before either is renamed."""
+        point = next(p for p in run.grid_points() if not p.c_load)
+        request = run.grid_request(point)
+        both, chosen, rename = threading.Barrier(2, timeout=10), threading.local(), Path.rename
+
+        def together(path, target):
+            if not getattr(chosen, "done", False):
+                chosen.done = True
+                numbers.append(Path(target).name)
+                both.wait()
+            return rename(path, target)
+
+        def klt(argv, **_):
+            completed(work, point, request, job_id=argv[argv.index("--attach") + 1],
+                      out=Path(argv[argv.index("-o") + 1]))
+            return SimpleNamespace(returncode=0)
+
+        for saved in ("job-a", "job-b"):
+            with self.subTest(saved=saved), tempfile.TemporaryDirectory() as tmp:
+                work, numbers, codes = Path(tmp), [], []
+                run.write_request(work, request, [point], "batch")
+                run.set_job(work, request, saved)
+                with patch.object(run.subprocess, "run", side_effect=klt), patch.object(Path, "rename", together):
+                    threads = [threading.Thread(target=lambda j=job: codes.append(
+                        run.execute(work, request, "batch", "--attach", j)[0])) for job in ("job-a", "job-b")]
+                    for thread in threads:
+                        thread.start()
+                    for thread in threads:
+                        thread.join(20)
+                self.assertEqual((numbers, codes), (["001", "001"], [0, 0]))
+                published = {n: run.read_attempt(work / "out" / request / n).job_id for n in ("001", "002")}
+                self.assertEqual(sorted(published.values()), ["job-a", "job-b"])
+                self.assertEqual(list((work / "staging").iterdir()), [])
+                self.assertEqual(run.attempts(work)[request].job_id, saved)
+                self.assertEqual(collect_one(work, point, request)["status"], "ok")
+
+    def test_the_same_deck_under_other_ngspice_settings_is_never_graded(self):
+        grid = next(p for p in run.grid_points() if not p.c_load)
+        other = {**INIT, "source": "request", "lines": [*INIT["lines"], "option reltol=0.01"]}
+        cases = {"extra option": other, "home file": {**INIT, "source": "home", "lines": None},
+                 "no init file": {"source": "none", "lines": None, "sha256": None}, "unrecorded": None}
+        for request, backend in ((run.grid_request(grid), "batch"), (f"xcheck_{grid.deck_id}", "local")):
+            for case, init in cases.items():
+                with self.subTest(backend=backend, case=case), tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp)
+                    unit = completed(work, grid, request)
+                    good = collect_one(work, grid, request)
+                    self.assertEqual((good["status"], good["ngspice_init"]), ("ok", "set num_threads=1"))
+
+                    def change(d, init=init):
+                        host = d["environment"]
+                        if backend == "batch":
+                            host = host["remote"]["worker_environment"]
+                        host["ngspice_init"] = init
+
+                    deck = run.sha256(work / "decks" / f"{grid.deck_id}.spice")
+                    edit(unit.parent / "report.json", change)
+                    self.assertEqual(run.sha256(work / "decks" / f"{grid.deck_id}.spice"), deck)
+                    row = collect_one(work, grid, request)
+                    self.assertEqual(row["status"], "error")
+                    self.assertIn("ngspice init settings", row["note"])
+                    self.assertNotIn("e2a_tr_min_s", row)
+
+    def test_record_refuses_a_step_control_that_ran_under_other_settings(self):
+        """A UI/32 control with a looser solver tolerance must not sit beside a clean 5 ps check."""
+        point = next(p for p in run.grid_points() if not p.c_load)
+        fine = replace(point, max_step_ps=5)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch.object(run, "grid_points", return_value=[point]), \
+                    patch.object(run, "nominal_points", return_value=[]), \
+                    patch.object(record, "git", side_effect=lambda cmd, *_: "a" * 40 if cmd == "rev-parse" else ""):
+                run.cmd_plan(SimpleNamespace(work=work))
+                control = completed(work, point, f"xcheck_{point.deck_id}")
+                completed(work, fine, f"xcheck_{fine.deck_id}")
+                edit(control.parent / "report.json", lambda d: d["environment"].update(ngspice_init={
+                    **INIT, "source": "request", "lines": [*INIT["lines"], "option reltol=0.01"]}))
+                md = record.write_record(work, dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc), work / "records")
+            self.assertIn(f"| `{point.unit_id}` | UI/32 | error |", md.read_text())
+            self.assertIn(f"| `{point.unit_id}` | 5 ps | E2", md.read_text())
+            rows = record.load_csv(md.with_suffix("") / "crosschecks.csv")
+            self.assertEqual([(r["status"], r["ngspice_init"]) for r in rows],
+                             [("error", ""), ("ok", "set num_threads=1")])
+            local = json.loads((md.with_suffix("") / "fleet.json").read_text())["local"]
+            self.assertEqual(local[f"xcheck_{point.deck_id}"]["ngspice_init"]["lines"][-1], "option reltol=0.01")
 
     def test_a_retry_during_collection_cannot_mix_attempts(self):
         """Job A has one 90 ps unit and one 150 ps unit. Job B, published mid-read, has 60 ps."""

@@ -284,6 +284,7 @@ def fleet_summary(chosen: dict[str, run.Attempt], conds: list[str]) -> dict:
             "errored": report.get("errored"), "timed_out": report.get("timed_out"),
             "job_id": remote.get("job_id"),
             "engine_version": env.get("engine_version"), "klt_version": env.get("klt_version"),
+            "ngspice_init": env.get("ngspice_init"),
             "remote": _remote(remote),
             "model_file_sets": [m for m in hashes.values() if m["files"]],
         }
@@ -302,7 +303,7 @@ def _remote(remote: dict) -> dict:
     pdk = run.mapping(worker.get("pdk"))
     out["worker"] = {
         "pdk": {**pdk, "install": run.mapping(pdk.get("install"))} if pdk else None, "cpu_model": worker.get("cpu_model"),
-        "simulator_sha256": simulator.get("binary_sha256"),
+        "simulator_sha256": simulator.get("binary_sha256"), "ngspice_init": worker.get("ngspice_init"),
         "simulator_banner": str(simulator.get("version_banner") or "").strip().splitlines()[1:2],
         "pdk_stamp_comparison": worker.get("pdk_stamp_comparison"),
     }
@@ -610,7 +611,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         "transition in the PRBS interval, including the clock. The two legs have identical "
         "wiring, so this is the circuit's own asymmetry only."),
         (f"- **Solver.** The grid and NOM maximum step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. "
-        "Finer local checks change only the maximum transient step. "
+        "Finer local checks change only the maximum transient step. Every verified unit’s "
+        f"executing host recorded the same ngspice init settings (`{'; '.join(run.SOLVER_INIT)}`). "
+        "A unit run with any other setting, or with none recorded, is an error. "
         "PSP103 through OSDI, `mos_<corner>` sections of `cornerMOSlv.lib` and "
         "`cornerMOShv.lib`."),
         ("- **Stimulus assumptions.** `clk_half` has 100 ps edges. Half-rate data changes 400 ps "
