@@ -1,6 +1,6 @@
 # sg13g2-tmds-tx target specification
 
-Status: RATIFIED
+Status: PARTIALLY RATIFIED — per part, in section 0
 
 Rationale, changes from the README draft, source revisions and open evidence are
 in [`decision-records/DR-0001-target-spec.md`](decision-records/DR-0001-target-spec.md).
@@ -8,6 +8,36 @@ This file states requirements. It records no result and marks no row as met.
 Circuit topology is a design choice.
 
 A DVI-mode transmitter only. Nothing here is HDMI-certified or HDMI-branded.
+
+## 0. Ratification status
+
+Ratification is per part of this file, not per file. The EE key's review of head
+`5ef4663` graded every requirement row of section 3 and every limit row of
+section 4.2 `insufficient-evidence`: no pad driver, pre-driver or layout exists,
+so the extracted benches, mismatch runs, timing, power, area and DRC/LVS reports
+that would justify each number cannot be run yet. This record therefore ratifies
+only the parts that stand without them and leaves each numbered row **proposed**.
+
+| Part | Status |
+|---|---|
+| §1 Signaling reference, §2 Conditions, §4.1 References, §4.3 Scenarios, §5 Active power boundary, §6 Physical verification and evidence | **RATIFIED**: the definitions, corner grid, statistical rule, scenario set, power boundary and evidence tier |
+| §3 rows R1, R2, E1, E2, E3, E4, E5, D1, D2, D3, T1, P1, A1, V1, V2 | **proposed** |
+| §4.2 rows S1, S2, S3, S4, S5, S6 | **proposed** |
+
+A proposed row binds design work as a target and is quoted as a target, never as
+a ratified limit, and never as a compliance claim. It is ratified by a later
+decision record that records the section 6 evidence for that row on one design
+revision; that record may move the number. A proposed row may not be relaxed to
+make a result pass, exactly as a ratified one may not — the difference is what
+the project has committed to, not how freely the number may move.
+
+Nothing is waived by this split: the open items of DR-0001 stay open, and
+sections 1, 2 and 4 to 6 apply in full to every proposed row's eventual
+evidence.
+
+Every row ID in sections 3 and 4.2 appears on exactly one line of the table
+above, and `verification/test_spec_status.py` fails if one does not, so a row
+added later cannot inherit a ratified status by being left out.
 
 ## 1. Signaling reference
 
@@ -62,17 +92,29 @@ at the matching conditions.
 
 ### 2.3 Mismatch and statistical pass rule
 
-Applies to the rows marked **S**. Run 300 Monte Carlo samples with local
-mismatch (`*_mismatch` sections) at each of: NOM, and the two G135 points with
-the smallest margin for that row (one against each bound of a two-sided row).
+Applies to the rows marked **S**. Corner selection is **per bound, not per
+row**: a row's observables are enumerated first (E1 has three — single-ended
+low, single-ended high and differential swing — each two-sided, so six bounds;
+E2 has two observables, `t_r` and `t_f`, each two-sided in each of its two
+measurements; E3 has one bound at each graded rate), because the limiting G135
+point can differ between them. Run 300 Monte Carlo samples with local mismatch
+(`*_mismatch` sections) at each of: NOM, and, for **each bound**, the G135 point
+with the smallest margin to that bound. Points that coincide are deduplicated
+and run once, and the evidence records which bounds each surviving point was
+selected for, so one run is not counted as independent coverage of two bounds.
 Seeds are recorded. A point passes only if **all 300 samples meet the limit**
 and `|sample mean − limit| ≥ 3 × sample standard deviation` for each bound. A
-sample that fails to converge is a failure. Zero failures in 300 bounds the
-failure fraction below 1 % at 95 % confidence; no stronger yield claim is made.
+sample that fails to converge is a failure. Zero failures in 300 independent
+draws bounds the failure fraction below 0.994 % at 95 % confidence **at that
+sampled point only**, for the bound that point was selected for; the bound does
+not aggregate across points, rows or bounds, and no stronger yield claim is
+made.
 Global process spread is covered by G135, not by Monte Carlo. The SOA checks of
 section 4 are applied to every sample of these runs.
 
 ## 3. Requirement rows
+
+Every row in this section is **proposed** (section 0).
 
 A row passes only when every listed condition passes. "Sim" is ngspice via
 `klt sim`; "bench" is cocotb + Icarus; "extracted" uses the netlist of section 6.
@@ -83,7 +125,7 @@ A row passes only when every listed condition passes. "Sim" is ngspice via
 | R2 | Data rate and forwarded clock | Data lanes at `10 × f_pix` for `f_pix` 25 to 74.25 MHz; clock lane at `f_pix` as in section 1, duty 45–55 % at the pads, fixed phase relative to character boundaries after reset (the phase is documented) | bench at 25, 25.175 and 74.25 MHz; duty: G135 at 25 and 74.25 MHz | bench bit-level capture; extracted sim for duty | 1.485 Gb/s, `f_pix` 148.5 MHz |
 | E1 | Differential swing and levels (**S**) | Single-ended low `AVCC − 600 mV` to `AVCC − 400 mV`; single-ended high within `AVCC ± 10 mV`; differential 800 to 1200 mVpp. Levels are the settled values (median of the central 20 % of the bit) on every bit following a run of at least 2 equal bits; the worst bit counts | G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | — |
 | E2 | 20–80 % rise and fall time (**S**) | `75 ps ≤ t_r, t_f ≤ 0.40 UI` (538 ps at 742.5 Mb/s) on `V_d`, data and clock lanes, in both measurements: (a) DVI reference: the level-reference sequence of section 1 on the three data lanes, with the forwarded clock as specified in section 1; each lane's 0 % and 100 % levels are the settled levels of **that lane's own** waveform — on a data lane the 10 UI plateaus of the level-reference sequence, on the clock lane the 5 UI plateaus of the forwarded-clock character — so no lane is graded against another lane's levels (DVI 1.0 §§4.7.1, 4.7.4); (b) worst edge: PRBS on the data lanes, 20 % and 80 % of the settled levels of E1, every edge | `C_load` 1.5 pF; also the lower bound with `C_load` = 0. G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | upper bound `0.30 UI` |
-| E3 | Intra-pair skew (**S**) | `≤ 0.15 UI` and `≤ 200 ps` at 742.5 Mb/s (`≤ 0.15 UI` at lower rates): time between the 50 % crossings of `V+` and of `V−` for the same transition; worst edge | G135; section 2.3; extracted pair routing to the pads | extracted sim | `≤ 0.10 UI` |
+| E3 | Intra-pair skew (**S**) | `≤ 0.15 UI` and `≤ 200 ps` at 742.5 Mb/s (`≤ 0.15 UI` at lower rates): time between the 50 % crossings of `V+` and of `V−` for the same transition; worst edge | G135 at 74.25 and 25 MHz — the 200 ps bound is graded at 74.25 MHz only, the `0.15 UI` bound at both; PRBS on the data lanes and the forwarded-clock character on the clock lane, as in E2 (b); section 2.3; extracted pair routing to the pads | extracted sim | `≤ 0.10 UI` |
 | E4 | Inter-pair skew, data lanes | `≤ 0.20 T_pix` (2.69 ns at baseline), worst over every two data lanes, either leg (`V+` or `V−`) of each, and both edge directions: the difference between the times the two single-ended pad signals cross 50 % of their own settled swing for the same nominal transition | all three data lanes driven with the aligned forwarded-clock character of section 1 at the serializer's 10-bit input (a project stimulus, not the E2 level-reference sequence); probed at each of the six data pads; G135 at 74.25 and 25 MHz | extracted sim | — |
 | E5 | Clock-to-data phase | for each clock leg and data leg, the measured offset between their 50 % crossings differs from the documented nominal phase (R2) by `≤ 0.20 T_pix`; both edge directions | the E4 stimulus (the aligned forwarded-clock character of section 1) with the clock lane running; G135 at 74.25 and 25 MHz | extracted sim | — |
 | D1 | Active-video coding and running disparity | Bit-exact with the DVI 1.0 TMDS encoder, against an independently written reference model: all 256 byte values from every reachable disparity state, and streams that drive disparity positive, negative and zero. Per-channel running disparity matches the model after every character | RTL and post-synthesis netlist | bench | — |
@@ -140,7 +182,11 @@ level and not a reliability qualification. Where neither supports a needed
 limit, the item is **open**: it cannot pass until a later decision record
 supplies a cited qualification.
 
-### 4.2 Limits (absolute value, instantaneous unless the row says otherwise; every device connected directly or through a channel or resistor to a TX pad, and every pre-driver device)
+### 4.2 Limits
+
+Every row in this section is **proposed** (section 0).
+
+(absolute value, instantaneous unless the row says otherwise; every device connected directly or through a channel or resistor to a TX pad, and every pre-driver device)
 
 | ID | Quantity | Limit |
 |---|---|---|
@@ -149,11 +195,31 @@ supplies a cited qualification.
 | S3 | LV MOS: `V_GS` at `T_j` = 125 °C; all other pairs and temperatures (`V_GD`, `V_GB`, `V_DS`, and `V_GS` at −40 and 27 °C) | `≤ 1.65 V` [PS] for the first; `≤ 1.6 V` [MC] for the rest |
 | S4 | Source/drain-to-bulk junctions | LV reverse `≤ 1.6 V` [MC]. HV reverse: `≤ 1.6 V` [MC] passes; above 1.6 V is **open** (no qualified limit, see below). Forward `≤ 0.3 V`, LV and HV |
 | S5 | Current: every wire, contact, via and resistor on an output path | average current `≤` the [PS] §2.15 value (resistors: §2.8, §2.9) for the actual drawn width and contact/via count; every junction forward current `≤ 1 µA` |
-| S6 | Back-power and off-state (core unpowered, `AVCC` present) | each pad sinks `≤ 200 µA` in DC; with the `VDD1V2` source disconnected and 100 kΩ from `VDD1V2` to ground, the rail stays `≤ 0.12 V` (at most 1.2 µA aggregate DC back-feed) |
+| S6 | Back-power and off-state (core unpowered, `AVCC` present), **settled DC only** (§4.3) | each pad sinks `≤ 200 µA`; with the `VDD1V2` source disconnected and 100 kΩ from `VDD1V2` to ground, the rail stays `≤ 0.12 V` (at most 1.2 µA aggregate DC back-feed) |
 
 No time-at-overshoot allowance applies, because the PDK publishes none. Any
 other device type on a pad (HBT, MIM, ESD diode, taped-out IO cell) needs its
 own limits added through a decision record, with a citation, before use.
+
+**S6 probe and grading window.** S1–S5 are instantaneous and are graded over the
+whole of every case. S6 is the only DC row, and it grades **leakage**, so its
+probe and window are defined separately from transient stress:
+
+- *Probe.* The pad current is the current into the block's pad terminal, taken
+  at the boundary of the macro of section 6. The displacement current of the
+  §2.1 external `C_load` and of the §4.3 series inductance is **excluded** — it
+  flows in the external network, not into the block. Reverse: a pad sinking
+  current into the block is positive.
+- *Window.* S6 is graded only inside a **settled window**: the deck runs to a DC
+  solution, or a transient runs on until every pad current and the `VDD1V2` rail
+  change by less than 1 % over a 1 µs interval, and the reported value is the
+  mean over the last 1 µs of that interval. Every point's settling time is
+  recorded.
+- *Why the separation.* At the 1 ns hot-plug edge of §4.3 case H2 the 1.5 pF
+  load alone carries `1.5 pF × 3.465 V / 1 ns = 5.20 mA` through the pad node,
+  26 × the 200 µA limit, with no leakage path involved. Grading a DC leakage
+  number against that edge measures the external capacitor. Edge transients are
+  graded by S1–S5, which are the rows written for them.
 
 **HV junctions (S4).** An NMOS on the p-substrate has its bulk at ground, so a
 drain on a pad sees a reverse bias equal to the pad voltage: up to `AVCC`
@@ -192,9 +258,12 @@ also run with 0 nH.
 
 N is graded over G135. O and H1–H4 are graded over the five MOS corners × three
 temperatures at `AVCC` max (15 points), with resistor corners as in 2.1. All of
-S1–S5 apply to every case. S6 applies only to unpowered cases: its pad-current
-limit to H2, H3 at `VDD1V2` = 0 and H4; its rail-rise limit only to the H4
-variant with the source disconnected and the 100 kΩ load. The evidence lists, per device and terminal pair, the
+S1–S5 apply to every case, over the whole of it, including every plug, unplug
+and ramp edge. S6 applies only to unpowered cases and only in the settled window
+of §4.2: its pad-current limit to H2 and H3 at `VDD1V2` = 0 with `AVCC` settled
+at max after the plug edge, and to H4; its rail-rise limit only to the H4
+variant with the source disconnected and the 100 kΩ load. No S6 value is read
+during a plug, unplug or ramp edge; the edges themselves are S1–S5's to grade. The evidence lists, per device and terminal pair, the
 peak value, the case and the point where it occurred.
 
 ## 5. Active power boundary

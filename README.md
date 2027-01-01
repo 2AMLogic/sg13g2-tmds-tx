@@ -23,7 +23,7 @@ Design stage: spec
      Area (measured, post-layout): the as-built area of a DRC-clean,
      LVS-matched layout, as a number with units (e.g. 1.059 mm²), taken from
      this repo's own committed measurement. Never a target, a plan, or an
-     estimate — the ratified bound is row A1 of spec/target-spec.md.
+     estimate — the target is row A1 of spec/target-spec.md.
      Until a layout exists, the literal "not yet measured".
 
      Design stage: exactly one token, from this ladder, in order —
@@ -49,7 +49,7 @@ timing verification are pending. [Digital regression](verification/README.md)
 ## Built agent-native
 
 Every specification, decision record, testbench, and line of documentation in
-this repo is produced by AI agents working from a ratified spec and an
+this repo is produced by AI agents working from a spec under ratification and an
 append-only evidence trail — not human-authored work that agents merely
 assisted with. Verification is the product: every claim traces to a recorded
 result. Where the agents hit friction with the open-source tooling — most often
@@ -59,10 +59,15 @@ using IHP SG13G2, not just this repo.
 
 ## Target specification
 
-The [ratified target specification](spec/target-spec.md) governs the limits,
-operating conditions and pass rules for all four lanes. P1 limits the total
-power delivered by both supplies to 160 mW at the nominal corner (NOM).
-Issue [#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3) covers schematic
+The [target specification](spec/target-spec.md) governs the limits, operating
+conditions and pass rules for all four lanes. It is **partially ratified**: its
+definitions, corner grid, statistical rule, SOA scenario set, power boundary and
+evidence tier are ratified, and every numbered requirement row is **proposed**
+until the evidence of §6 is recorded for it — see §0 of the spec for the split.
+P1 targets a total power delivered by both supplies of 160 mW at the nominal
+corner (NOM); that and every other row number is a target, not a ratified limit
+and not a compliance claim. Issue
+[#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3) covers schematic
 driver characterization. Rows requiring extraction need measurements from the
 layout netlist specified in §6.
 
@@ -79,7 +84,7 @@ layout/        physical verification (DRC/LVS) + its tooling; artifact locations
 measurements/  silicon characterization (empty until tape-out)
 rtl/           Verilog sources
 sim/           analog testbenches + PVT corner results
-spec/          ratified spec + decision records
+spec/          target spec + decision records
 verification/  cocotb testbenches
 ```
 

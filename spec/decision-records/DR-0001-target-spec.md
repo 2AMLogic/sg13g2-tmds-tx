@@ -1,9 +1,13 @@
 # DR-0001: target specification
 
-Status: RATIFIED
+Status: PARTIALLY RATIFIED — section 0 of the spec says which parts
 
-This decision adopts the full [target specification](../target-spec.md)
-proposed in [PR #4](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4).
+This decision adopts the [target specification](../target-spec.md) proposed in
+[PR #4](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4) **in part**: the
+definitions, corner grid, statistical rule, SOA scenario set, power boundary and
+evidence tier of §§1, 2, 4.1, 4.3, 5 and 6 are ratified, and every numbered
+requirement row of §3 and limit row of §4.2 stays proposed. Correction 11 below
+records why.
 It takes effect when the ratifying PR merges with both review keys satisfied
 on its final head. The EE and market reviewers must be distinct and must have
 authored neither the PR nor the design. A new push requires both reviews again.
@@ -107,14 +111,14 @@ naming the half-clock character `1111100000` as the reference stimulus. That
 pattern holds each level for 5 UI; the reference sequence of DVI 1.0
 §§4.7.1 and 4.7.4 alternates all-ones and all-zeros characters and holds each
 level for 10 UI, which is the settling interval the 20–80 % edge is normalized
-against. The cited section did not support the named pattern. E2 bounds
-`t_r`/`t_f` from both sides, so this correction is not a tightening: it changes
-the stimulus, and the longer settled level it brings can only move a measured
-edge toward the upper bound and away from the lower one.
+against. The cited section did not support the named pattern. E2 bounds `t_r`/`t_f` from
+both sides, so this correction is not a tightening or a relaxation: it changes
+the stimulus and moves no bound. **No direction is claimed for the measured
+`t_r`/`t_f`** (correction 12).
 
 | # | Before | After | Why | Direction |
 |---|---|---|---|---|
-| 7 | E2 (a) reference stimulus: half-clock character `1111100000` on every lane, cited to DVI 1.0 §4.7.4 | E2 (a) reference stimulus: the level-reference sequence (alternating `1111111111` / `0000000000` at the serializer's 10-bit input, 10 UI per level) on the three data lanes, forwarded clock as specified, cited to DVI 1.0 §§4.7.1 and 4.7.4 | the cited section specifies the alternating sequence; 5 UI per level is a shorter settling interval than the reference measurement assumes | **stimulus correction, no universal direction**: the bound is untouched, and a longer settled level can only lengthen the measured `t_r`/`t_f`, which reduces margin to E2's upper bound while increasing it to the 75 ps lower bound |
+| 7 | E2 (a) reference stimulus: half-clock character `1111100000` on every lane, cited to DVI 1.0 §4.7.4 | E2 (a) reference stimulus: the level-reference sequence (alternating `1111111111` / `0000000000` at the serializer's 10-bit input, 10 UI per level) on the three data lanes, forwarded clock as specified, cited to DVI 1.0 §§4.7.1 and 4.7.4 | the cited section specifies the alternating sequence; 5 UI per level is a shorter settling interval than the reference measurement assumes | **stimulus correction**: the bound, conditions, stretch and evidence tier are untouched, and no direction is claimed for the resulting `t_r`/`t_f` (correction 12) |
 
 No numeric bound moved: E2 stays `75 ps ≤ t_r, t_f ≤ 0.40 UI` with the same
 conditions, stretch and evidence tier, and measurement (b) is untouched.
@@ -153,6 +157,32 @@ through the normal pixel interface, so an end-to-end bench can produce E2 (a)'s
 stimulus without reaching into the serializer. E4 and E5 keep the
 forwarded-clock character at the serializer input; that choice is unaffected.
 
+## Corrections: partial ratification, edge-time direction, S6 window, per-bound corners, E3 conditions (EE review of head `5ef4663`)
+
+The EE key's review of head `5ef4663` returned `request-changes` with findings
+F1–F11. F1, F2 and F4–F9 each end in the same instruction — supply the extracted
+driver, pre-driver, serializer, mismatch, timing, power, area and DRC/LVS
+evidence, **or retain proposed status** for the rows concerned. That evidence
+cannot be supplied from a target specification: no pad driver, pre-driver or
+layout exists (#3 is the first of them). The earlier answer, that those rows are
+implementation-signoff scope and are tracked in the "still missing" list below,
+kept `Status: RATIFIED` over rows the review had graded
+`insufficient-evidence`, and did not answer the instruction. Corrections 11–15
+answer it.
+
+| # | Before | After | Why | Direction |
+|---|---|---|---|---|
+| 11 | `Status: RATIFIED` on the whole spec and on this record | partial ratification: new spec §0 ratifies §§1, 2, 4.1, 4.3, 5, 6 and leaves every §3 row and every §4.2 row **proposed** (EE F1, F2, F4–F9) | the repository's ratification rule allows marking only the ratified rows. 21 of the 23 rows the EE reviewed were graded `insufficient-evidence`, in every case for evidence that cannot exist before a driver and a layout do. Ratifying a number ahead of the measurement that sets it is what the review objected to | **narrowed**. No limit value, condition, stretch value or evidence tier changes. Fewer rows carry ratified status than before, so the claim this record makes is strictly weaker; nothing is waived and no open item closes |
+| 12 | §1 of this record and change 7's direction cell: a longer settled level "can only lengthen" the measured `t_r`/`t_f`, moving margin toward E2's upper bound and away from its 75 ps lower bound | the directional claim is removed. Change 7 is recorded as a stimulus correction that moves no bound and claims no direction for the resulting `t_r`/`t_f` (EE F3) | the claim assumed a monotone settling response. With ringing, overshoot or pre-driver memory a longer plateau changes both the settled reference levels that normalize the 20–80 % window and the edge trajectory inside it, so the measured time can move either way. Nothing in this project has demonstrated monotone settling for this circuit, and no such circuit exists yet to demonstrate it on | **correction of an unsound claim**. The corrected DVI stimulus and the E2 bounds are kept; only the unsupported assertion about the direction of the change goes |
+| 13 | §4.2 S6 "each pad sinks `≤ 200 µA` in DC", with §4.3 applying that limit to hot-plug cases H2 and H3 | S6 gets an explicit probe and settled grading window in §4.2: current into the block's pad terminal with external `C_load` and series-inductance displacement current excluded, read only after settling (DC solution, or under 1 % change over 1 µs, averaged over the last 1 µs), and §4.3 states that no S6 value is read during a plug, unplug or ramp edge (EE F10) | the 200 µA limit comes from 10 mV across 50 Ω, a DC leakage figure, but §4.3 graded it inside H2, whose 1 ns plug edge drives `1.5 pF × 3.465 V / 1 ns = 5.20 mA` through the pad node — 26 × the limit — from the external load capacitor alone, with no leakage path involved. The row would have failed on displacement current in every implementation | **ambiguity removed**. The 200 µA and 0.12 V numbers and the cases S6 applies to are unchanged; what is measured, where, and when is now stated. Edge transients stay graded, by S1–S5, which are instantaneous |
+| 14 | §2.3: 300 samples at NOM "and the two G135 points with the smallest margin for that row (one against each bound of a two-sided row)" | corner selection is per **bound**: the row's observables are enumerated (E1 has three two-sided observables, hence six bounds), the worst-margin G135 point is taken for each, coincident points are deduplicated and run once, and the evidence records which bounds each surviving point covers. The confidence statement is scoped to the sampled point and bound, and quotes the one-sided 95 % figure as 0.994 % (EE F2) | "the two G135 points ... for that row" assumed one two-sided observable per row. E1's low level, high level and differential swing can each be limited at a different corner, so two points cannot cover six bounds. The unscoped "below 1 % at 95 % confidence" also read as a claim about the row rather than about the point that was sampled | **tightened**: the same 300-sample rule now runs at at least as many points as before, never fewer, and the confidence claim it supports is narrower. The sample count, the all-300 rule and the 3-sigma margin rule are unchanged |
+| 15 | §3 E3 conditions: "G135; section 2.3; extracted pair routing to the pads" | adds the graded rates and the stimulus: G135 at 74.25 and 25 MHz, with the 200 ps bound graded at 74.25 MHz only and the `0.15 UI` bound at both, PRBS on the data lanes and the forwarded-clock character on the clock lane as in E2 (b) (EE F11) | every other G135 row named its rates; E3 named none, and §3.1 sends the reader back to the row for them. Two extracted benches could grade different edges and both call themselves E3 | **ambiguity removed**. The `0.15 UI` and 200 ps numbers are unchanged. The 200 ps figure is a restatement of `0.15 UI` at 742.5 Mb/s, so naming 74.25 MHz as the rate it is graded at adds no bound |
+
+F4–F9 ask for benches and reports of a pad driver, serializer, netlist and
+layout. With those rows now proposed, each one's evidence is the record that
+ratifies it, per row, under §6. The EE review's per-row notes are the starting
+list for that evidence. Nothing in F1–F11 was dismissed as out of scope.
+
 ## Product limitations (market review of head `a78a331`)
 
 - The 74.25 MHz (720p60) ceiling is below DVI single link's 165 MHz.
@@ -175,11 +205,29 @@ pair is a harness fixture, not the pad driver. The items below are still missing
 
 - Every row of spec §3 and every case of §4.3, recorded under §6.
 - Driver characterization (#3).
-- The EE review's F7–F10 ask for pad-driver and serializer benches, pinned
-  design snapshots, corner and mismatch results, stress traces, model/RTL/netlist
-  captures, timing, power, area, DRC and LVS reports. No pad driver,
-  pre-driver or layout exists, so that evidence cannot be supplied with this
-  target spec; every such row stays unmet until its evidence is recorded.
+- The EE reviews ask for pad-driver and serializer benches, pinned design
+  snapshots, corner and mismatch results, stress traces, model/RTL/netlist
+  captures, timing, power, area, DRC and LVS reports. No pad driver, pre-driver
+  or layout exists, so that evidence cannot be supplied with this target spec.
+  Every row of §3 and §4.2 is therefore **proposed** (spec §0, correction 11),
+  and each is ratified only by the later record that carries its evidence:
+  - R1, R2, E1–E5: extracted macro benches through the real pre-driver,
+    serializer output stage and routed pairs, per-row G135 results, per-bound
+    mismatch points with seeds, pad duty and documented clock-to-data phase
+    (EE F1, F2, F11);
+  - D1: all reachable running-disparity states crossed with all 256 bytes, on
+    RTL **and** the synthesized netlist (EE F4);
+  - D2, D3, R2: the four serialized outputs captured at the pads through reset
+    and restart at the graded rates, not one lane reconstructed from its two
+    parallel DDR inputs (EE F5);
+  - T1: generated-clock and crossing constraints, three-corner post-route STA,
+    and extracted G135 results for the custom paths (EE F6);
+  - P1: both rails measured with four active lanes at the §5 boundary, with the
+    core and bias draw inside the 28 mW allowance accounted once (EE F7);
+  - A1, V1, V2: bounding dimensions, deck coverage and a full-macro comparison,
+    all tied to one GDS hash (EE F8);
+  - S1–S6: per-device and per-conductor results over every §4.3 case, with the
+    S6 settled window of §4.2 (EE F9, F10).
 - For any HV junction with reverse bias above 1.6 V, S4 stays open until a
   decision record cites a qualified operating limit covering that bias.
 - Confirmation from IHP, or an EE disposition, of: the conflict between [PS] and
