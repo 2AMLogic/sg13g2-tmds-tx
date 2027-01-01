@@ -33,9 +33,14 @@ Design stage: spec
 
 The pinned GF180 channel RTL runs in cocotb with Icarus at the 720p60
 cadence. An ngspice fixture exercises SG13G2 HV switching with external
-50 Ω terminations. The transistor-level driver design, layout and physical
-timing verification are pending. [Digital regression](verification/README.md)
+50 Ω terminations. A schematic of the four-lane output path (final serializer
+stage, pre-driver, open-drain output stage and bias) has a schematic-level
+characterization over process, temperature and both supplies; it ratifies no
+spec row. Mismatch, the safe-operating-area cases, layout and physical timing
+verification are pending. [Digital regression](verification/README.md)
 · [HV transient and corner selftest](sim/README.md)
+· [Output path schematic](design/README.md)
+· [Output path bench and records](sim/tx-drv/README.md)
 
 **Not being built yet, and what it waits on:**
 

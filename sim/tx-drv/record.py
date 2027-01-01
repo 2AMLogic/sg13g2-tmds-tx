@@ -470,7 +470,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path) -> Path:
            "## Device voltages seen in these functional runs", "",
            "These monitors cover the devices nearest the pads during normal switching. They are "
            "**not** the section 4.3 cases (N with its own stimulus set, O, H1 to H4) and settle "
-           "no S row.", "", *stress_section(rows), "",
+           "no S row. The LV figures are node voltages to ground, which bound each LV terminal "
+           "pair only as far as the other terminal stays at or above ground; the minimum rows "
+           "show how far below ground these nodes go.", "", *stress_section(rows), "",
            "**S4 is open, not passed.** Each pad is the drain of an `sg13_hv_nmos` whose bulk is "
            "the grounded substrate, so its drain junction is reverse-biased by the pad voltage: "
            "the point's `AVCC` at the high level, 3.465 V at the top of G135. That is above the 1.6 V "
