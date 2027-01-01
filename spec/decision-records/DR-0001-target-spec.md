@@ -100,6 +100,30 @@ three sample standard deviations at each bound. The review also asked where
 digital and custom timing paths meet. The T1 implementation evidence must
 identify those paths under §3.1. [EE review of `165423a`](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4#issuecomment-8252257496)
 
+## Correction: E2 reference stimulus (EE review of head `5d0405e`)
+
+The ratification review found E2 measurement (a) cited DVI 1.0 §4.7.4 while
+naming the half-clock character `1111100000` as the reference stimulus. That
+pattern holds each level for 5 UI; the reference sequence of DVI 1.0
+§§4.7.1 and 4.7.4 alternates all-ones and all-zeros characters and holds each
+level for 10 UI, which is the settling interval the 20–80 % edge is normalized
+against. The cited section did not support the named pattern.
+
+| # | Before | After | Why | Direction |
+|---|---|---|---|---|
+| 7 | E2 (a) reference stimulus: half-clock character `1111100000` on every lane, cited to DVI 1.0 §4.7.4 | E2 (a) reference stimulus: the level-reference sequence (alternating `1111111111` / `0000000000` at the serializer's 10-bit input, 10 UI per level) on the three data lanes, forwarded clock as specified, cited to DVI 1.0 §§4.7.1 and 4.7.4 | the cited section specifies the alternating sequence; 5 UI per level is a shorter settling interval than the reference measurement assumes | corrected, and the reference measurement is **tightened** (a longer settled level is a stricter normalization) |
+
+No numeric bound moved: E2 stays `75 ps ≤ t_r, t_f ≤ 0.40 UI` with the same
+conditions, stretch and evidence tier, and measurement (b) is untouched.
+
+Section 1 now names both stimuli, so correcting E2 does not silently change the
+skew and phase tests: the **half-clock character** stays the forwarded clock's
+own pattern and the aligned project stimulus for E4 and E5, and the
+**level-reference sequence** is used only by E2 (a). E4 and E5 name it
+explicitly. Neither all-ones nor all-zeros is in the encoder's output code set,
+so the level-reference sequence is injected at the serializer's 10-bit input,
+as E4's stimulus already was.
+
 ## Product limitations (market review of head `a78a331`)
 
 - The 74.25 MHz (720p60) ceiling is below DVI single link's 165 MHz.
