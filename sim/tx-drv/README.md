@@ -53,6 +53,7 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 | Record | What ran | Outcome |
 |---|---|---|
+| [20270101-180441-1cea7c1](records/20270101-180441-1cea7c1.md) | Both duties at the 25 MHz zero-load limiting point and the provisional 74.25 MHz point, through 2 ps | All 14 completed local checks met the E2 minimum. At 2 ps the shortest 74.25 MHz edge was 79.41 ps. Both 25 MHz runs at that step failed to converge. No additional fleet coverage. |
 | [20270101-162826-fb87095](records/20270101-162826-fb87095.md) | The 17 saved fleet jobs, 999 of 2160 grid units | **Partial.** All 999 units verified with no missed or marginal bound. The 540 zero-load units at 25 MHz are complete. The other margins and the grid power range are provisional. |
 | [20270101-155423-2a5908f](records/20270101-155423-2a5908f.md) | Both clock duties at one ff point, two rates, UI/32, 5 ps and 4 ps | All 12 local checks met the E2 minimum. Different duties gave the shortest reference and PRBS falls at UI/32 at both rates. No additional fleet coverage. |
 | [20270101-151224-0c5c44d](records/20270101-151224-0c5c44d.md) | Five NOM runs and 15 local corner checks with controlled startup | 19 verified runs, no missed or marginal bounds. The 25 MHz run at 2 ps failed to converge. A pad reached 3.46723 V at 3.465 V AVCC. No fleet results were available. |
@@ -136,9 +137,9 @@ Use ngspice 47 or newer. Set `PDK_ROOT` to the parent of the
 [prepared `ihp-sg13g2` directory](../README.md#prepare-the-models)
 with its models and PSP103 OSDI libraries.
 
-**klt client.** This bench was last run with `klt`
-0.10.19.dev110+gbb421b65645b (klayout-tools commit `bb421b65645b`) for
-the local duty checks. Fleet jobs need a client with the same major and minor
+**klt client.** The most recent local duty checks used `klt`
+0.10.19.dev34+ge8c7982bef20 (klayout-tools commit `e8c7982bef20`).
+Fleet jobs need a client with the same major and minor
 version as the fleet runner, which was 0.10.9 for the 17 saved jobs.
 The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
 0.9.x. The runner refuses it with exit 87 before simulating, so do not use
@@ -221,9 +222,9 @@ It selects each bound before rounding, groups the bounds by unit and
 includes both duties once per point and bias. A unit listed only for
 the other clock duty contributes no additional grid result.
 Checking only the fastest edge at a rate can leave other bounds unchecked.
-Steps of 20, 10 and 2 ps are also available. At 25 MHz and 53 % duty,
-ngspice 47 aborted the 2 ps check at 489.4 ns. The incomplete trace gets
-an error and no grade.
+Steps of 20, 10 and 2 ps are also available. At 25 MHz and both duties
+in this example, ngspice 47 aborted the 2 ps checks at 489.4 ns. Each
+incomplete trace gets an error and no grade.
 Each step has its own request, deck, attempt history and
 `crosschecks.csv` row. A blank `max_step_ps` means UI/32. Only an
 identical deck enters the local versus fleet comparison.

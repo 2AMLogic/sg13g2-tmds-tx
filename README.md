@@ -36,14 +36,17 @@ cadence. An ngspice fixture exercises SG13G2 HV switching with external
 50 Ω terminations. The four-lane schematic models the final serializer
 stage, pre-driver, open-drain output stage and bias. With terminations,
 these blocks drew [135.835 mW at NOM](sim/tx-drv/records/20270101-151224-0c5c44d.md).
-[Zero-load checks at both clock duties](sim/tx-drv/records/20270101-155423-2a5908f.md)
-at one ff point gave minimum margins of 5.37 ps at 25 MHz and 4.55 ps at
-74.25 MHz above the proposed 75 ps limit with a 4 ps solver step.
+[Zero-load checks at both clock duties](sim/tx-drv/records/20270101-180441-1cea7c1.md)
+at one ff point gave margins of 5.37 ps at 25 MHz and 4.55 ps at
+74.25 MHz above the proposed 75 ps minimum with a 4 ps solver step.
+At 2 ps the 74.25 MHz margin was 4.41 ps. Both 25 MHz runs at that step
+failed to converge and remain ungraded.
 The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
 has [verified 999 of 2,160 units](sim/tx-drv/records/20270101-162826-fb87095.md), none with a
 missed or marginal bound. Only the 25 MHz zero-load set is complete. The
-other limiting corners and grid power are provisional. Mismatch, safe-operating-area cases, layout and physical timing
-verification are pending. The schematic results ratify no spec row.
+other limiting corners and grid power are provisional. Mismatch,
+safe-operating-area cases, layout and physical timing verification are
+pending. The schematic results ratify no spec row.
 [Digital regression](verification/README.md)
 · [HV transient and corner selftest](sim/README.md)
 · [Output path schematic](design/README.md)
