@@ -1,0 +1,175 @@
+{
+  "schema_version": 2,
+  "engine": "yosys",
+  "engine_version": "0.67+post",
+  "hdl_toplevel": "tmds_encoder",
+  "parameters": {},
+  "defines": {},
+  "run_id": "run-7444fb977d614c6bbba48ccbfb1ac447",
+  "status": "ok",
+  "instance_count": 415,
+  "area_um2": 6582.6432,
+  "sequential_area_um2": 3527.1936,
+  "instance_counts_by_type": {
+    "sg13g2_a21o_1": 1,
+    "sg13g2_a21oi_1": 27,
+    "sg13g2_a221oi_1": 1,
+    "sg13g2_and2_1": 9,
+    "sg13g2_and3_1": 2,
+    "sg13g2_buf_1": 9,
+    "sg13g2_dfrbpq_1": 72,
+    "sg13g2_inv_1": 9,
+    "sg13g2_mux2_1": 10,
+    "sg13g2_nand2_1": 15,
+    "sg13g2_nand2b_1": 5,
+    "sg13g2_nand3_1": 1,
+    "sg13g2_nand3b_1": 4,
+    "sg13g2_nor2_1": 38,
+    "sg13g2_nor2b_1": 30,
+    "sg13g2_nor3_1": 2,
+    "sg13g2_nor4_1": 1,
+    "sg13g2_o21ai_1": 18,
+    "sg13g2_or2_1": 2,
+    "sg13g2_tiehi": 72,
+    "sg13g2_tielo": 52,
+    "sg13g2_xnor2_1": 19,
+    "sg13g2_xor2_1": 16
+  },
+  "macros": [],
+  "macro_instance_counts_by_type": {},
+  "macro_instance_count": 0,
+  "cells_without_area": [],
+  "leakage_power_nw": 71.91111280000003,
+  "leakage_by_type_nw": {
+    "sg13g2_a21o_1": 0.158296,
+    "sg13g2_a21oi_1": 0.11447700000000001,
+    "sg13g2_a221oi_1": 0.157856,
+    "sg13g2_and2_1": 0.13761,
+    "sg13g2_and3_1": 0.14666200000000001,
+    "sg13g2_buf_1": 0.110317,
+    "sg13g2_dfrbpq_1": 0.510517,
+    "sg13g2_inv_1": 0.0630032,
+    "sg13g2_mux2_1": 0.246339,
+    "sg13g2_nand2_1": 0.0812456,
+    "sg13g2_nand2b_1": 0.128618,
+    "sg13g2_nand3_1": 0.08718479999999999,
+    "sg13g2_nand3b_1": 0.134524,
+    "sg13g2_nor2_1": 0.08292350000000001,
+    "sg13g2_nor2b_1": 0.130258,
+    "sg13g2_nor3_1": 0.0950841,
+    "sg13g2_nor4_1": 0.0997618,
+    "sg13g2_o21ai_1": 0.126648,
+    "sg13g2_or2_1": 0.114895,
+    "sg13g2_tiehi": 0.0580661,
+    "sg13g2_tielo": 0.057848000000000004,
+    "sg13g2_xnor2_1": 0.194767,
+    "sg13g2_xor2_1": 0.184817
+  },
+  "timing": {
+    "source": "abc_stime",
+    "wire_load": null,
+    "critical_path_ps": 1564.14,
+    "delay_target_ps": 13468,
+    "regions": [
+      {
+        "module": "tmds_encoder",
+        "critical_path_ps": 1564.14
+      }
+    ]
+  },
+  "clock_targets": {
+    "clocks": [],
+    "delay_target_ps": 13468,
+    "delay_target_basis": "clock_period_ns",
+    "per_clock_enforced": false
+  },
+  "sta": null,
+  "sta_unavailable_reason": "the optional klt_statime_native extension is not installed (it is not shipped with the published klayout-tools package), so no gate-level static timing analysis was attempted -- from a repo checkout, run `uv sync --group statime` (or `maturin develop --release` inside native/statime/) and re-run to populate `sta`; from an installed package, `klt sta` with a `verilog` request gives a netlist-level timing estimate (needs OpenSTA)",
+  "structural": {
+    "latches": 0,
+    "expected_latches": 0,
+    "unexpected_latches": 0,
+    "comb_loops": 0,
+    "multi_driven": 0,
+    "has_critical": false
+  },
+  "cell_exclusions": {
+    "mode": "additive",
+    "requested": [],
+    "library_defaults": [
+      "sg13g2_lgcp_1",
+      "sg13g2_sighold",
+      "sg13g2_slgcp_1",
+      "sg13g2_sdfbbp_1",
+      "sg13g2_dfrbp_2"
+    ],
+    "effective": [
+      "sg13g2_lgcp_1",
+      "sg13g2_sighold",
+      "sg13g2_slgcp_1",
+      "sg13g2_sdfbbp_1",
+      "sg13g2_dfrbp_2"
+    ],
+    "validated": null,
+    "engine_supports_dont_use": true
+  },
+  "abc_constr": {
+    "source": "builtin",
+    "driving_cell": "sg13g2_buf_4",
+    "load_ff": 6.0
+  },
+  "warnings": {
+    "total": 0,
+    "by_category": {},
+    "representatives": []
+  },
+  "memory_mapping": {
+    "status": "none_detected",
+    "reason": null,
+    "modules": [],
+    "script_path": {
+      "path": "flow/encoder/.klt/synthesize/run-7444fb977d614c6bbba48ccbfb1ac447/tmds_encoder_memory_evidence.ys",
+      "scope": "repo"
+    }
+  },
+  "blackbox_modules": [],
+  "netlist_path": {
+    "path": "flow/encoder/.klt/synthesize/run-7444fb977d614c6bbba48ccbfb1ac447/tmds_encoder_synth.v",
+    "scope": "repo"
+  },
+  "netlist_sha256": "e6c6907e517272e4458ca90e61443b8d6527e7335ebbb03baeae9efdc1dd963c",
+  "script_path": {
+    "path": "flow/encoder/.klt/synthesize/run-7444fb977d614c6bbba48ccbfb1ac447/synth_tmds_encoder.ys",
+    "scope": "repo"
+  },
+  "run_script_path": {
+    "path": "flow/encoder/.klt/synthesize/run-7444fb977d614c6bbba48ccbfb1ac447/synth_tmds_encoder.run.ys",
+    "scope": "repo"
+  },
+  "provenance": {
+    "klt_version": "0.9.2.dev111+g978f7464fae1",
+    "klt_git_commit": "978f7464fae1eb23946929da55afd088736602ae",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@978f7464fae1eb23946929da55afd088736602ae",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "ihp-sg13g2",
+      "source": "PDK_ROOT environment variable",
+      "version": "5cccb161f7492697cfa52eb14dc03beb00bdca9e"
+    },
+    "deck": {
+      "name": "sg13g2_stdcell__typ_1p20V_25C",
+      "content_hash": "sha256:7677a8918689f452e80405ad16a83e744709342574f2aedcc507c2758986b396",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:ff658e3dbadbd865f2a2c1cd45b0445835ba6306596d2efffb4d453ab144bff7",
+      "role": "source"
+    },
+    "parameters": {},
+    "defines": {}
+  },
+  "equivalence": null,
+  "restructuring": null,
+  "arithmetic": null,
+  "baseline": null
+}
