@@ -69,7 +69,6 @@ from .corners import (
     parse_corner_list,
     resolve_corners,
     sabotage,
-    select_corner_names,
     supply_points,
 )
 from .pdk import Pdk, PdkConfigError, PdkNotFound, find_pdk
@@ -121,15 +120,16 @@ def _resolve_pdk() -> Pdk | None:
 def _select_corners(args: argparse.Namespace, tb) -> list[Corner] | None:
     """Resolve the run's corner selection, or print why not and return None.
 
-    ``--corners`` (when given) overrides the manifest; otherwise the
-    testbench manifest's ``corners`` is used (which itself defaults to
-    corners.DEFAULT_CORNER_SET when the manifest omits it). Called before
-    PDK resolution, simulator launch, or any evidence write, so a bad
+    An explicit ``--corners`` override wins; otherwise the testbench
+    manifest's ``corners`` is used (which itself defaults to
+    corners.DEFAULT_CORNER_SET when the manifest omits it). Empty or unknown
+    selections are a CornerSelectionError, never a silent fallback. Called
+    before PDK resolution, simulator launch, or any evidence write, so a bad
     selection costs nothing.
     """
     try:
-        cli_names = parse_corner_list(args.corners) if args.corners is not None else None
-        return resolve_corners(select_corner_names(cli_names, tb.corners))
+        names = parse_corner_list(args.corners) if args.corners is not None else tb.corners
+        return resolve_corners(names)
     except CornerSelectionError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return None

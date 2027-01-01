@@ -9,10 +9,6 @@ GENERIC CORE:
 - :class:`Corner`, :class:`PvtPoint`, :func:`build_grid`, :func:`supply_points`,
   :func:`resolve_corners` -- the PVT-grid arithmetic itself (a corner ×
   temperature × supply full factorial, in a stable order).
-- :func:`select_corner_names` -- which selection a run uses: an explicit
-  ``--corners`` override, else the testbench manifest's ``corners``, else
-  :data:`DEFAULT_CORNER_SET`. Empty or unknown selections are a
-  :class:`CornerSelectionError`, never a silent fallback.
 - :func:`sabotage` -- the harness's negative control: forces every corner's
   sections to typical so a corner-runner self-test can prove that switching
   corners actually changes what gets simulated, rather than silently
@@ -140,27 +136,6 @@ def parse_corner_list(text: str) -> list[str]:
     if not all(names):
         raise CornerSelectionError(f"corner selection {text!r} contains an empty name")
     return names
-
-
-def select_corner_names(
-    cli_names: list[str] | tuple[str, ...] | None,
-    manifest_names: list[str] | tuple[str, ...] | None,
-) -> list[str]:
-    """Which corner / corner-set names a run should use.
-
-    Precedence: an explicit CLI selection (``cli_names`` not ``None``) wins;
-    otherwise the testbench manifest's ``corners`` selection; otherwise the
-    generic :data:`DEFAULT_CORNER_SET`. A selection that is present but
-    empty is an error, never a fallback to the next source.
-    """
-    for source, names in (("--corners", cli_names), ("manifest 'corners'", manifest_names)):
-        if names is None:
-            continue
-        names = list(names)
-        if not names:
-            raise CornerSelectionError(f"{source}: empty corner selection")
-        return names
-    return [DEFAULT_CORNER_SET]
 
 
 def resolve_corners(names: list[str] | tuple[str, ...] | None) -> list[Corner]:
