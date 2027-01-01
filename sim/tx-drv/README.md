@@ -63,10 +63,11 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 ## Resume the corrected G135 sweep
 
-The [17 saved job IDs](g135-20270101.jobs.json) cover 999 planned units.
-The other 31 requests cover 1161 units, including
-756 with 1.5 pF loads. The [partial record](records/20270101-162826-fb87095.md) holds the
-verified results of the 17 saved jobs.
+The [23 saved job IDs](g135-20270101.jobs.json) cover 1269 planned units.
+The [partial record](records/20270101-162826-fb87095.md) holds the verified
+results of 17 of these jobs, 999 units. The other 6 jobs were launched
+later and are not in a record yet. The 25 requests without a job cover
+891 units, including 621 with 1.5 pF loads.
 Use a host runtime with the batch submission profile. A session container
 without that profile can validate the plan offline, but cannot fetch or
 submit jobs. Before starting the download, check the configured route
@@ -86,9 +87,10 @@ python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
 python3 sim/tx-drv/run.py collect --workers 2
 ```
 
-Check for 999 verified grid units, including 675 zero-load and 324 loaded
-units. If klt reports `batch_launch_credentials` on attach, use a host with
-the configured `batch-runner-submit` profile. Keep the existing IDs.
+`fetch` waits for jobs that are still running. Check for 1269 verified grid
+units, including 810 zero-load and 459 loaded units. If klt reports
+`batch_launch_credentials` on attach, use a host with the configured
+`batch-runner-submit` profile. Keep the existing IDs.
 Once the saved results have been checked, launch the remaining requests.
 
 ```sh
@@ -108,7 +110,8 @@ unit takes about 0.4 s of CPU time, and several times that on a busy host.
 Both accept `--workers 2`. On a host limited to one CPU, downloading
 17 jobs took 4 minutes and measuring their 999 units took another 3.
 Two workers do not help there. Do not run local simulations during
-`collect` or `record.py` under such a limit.
+`collect` or `record.py` under such a limit. With four CPUs,
+`collect --workers 2` measured 1026 units in about a minute.
 
 Investigate any missing or unusable rows. At each rate, `collect` lists
 the units that limit the four zero-load bounds (rise and fall in each
@@ -140,7 +143,7 @@ with its models and PSP103 OSDI libraries.
 **klt client.** The most recent local duty checks used `klt`
 0.10.19.dev34+ge8c7982bef20 (klayout-tools commit `e8c7982bef20`).
 Fleet jobs need a client with the same major and minor
-version as the fleet runner, which was 0.10.9 for the 17 saved jobs.
+version as the fleet runner, which was 0.10.9 for the 17 recorded jobs.
 The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
 0.9.x. The runner refuses it with exit 87 before simulating, so do not use
 it here. Use a client whose reports list `output_sha256` for each unit and, for
