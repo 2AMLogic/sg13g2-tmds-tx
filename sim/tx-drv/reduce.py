@@ -170,10 +170,13 @@ def _lane(point, lane, time, waves):
             out["threshold_ref_spread_v"] = max(
                 abs(v - ref) for values, ref in ((ones, dhi), (zeros, dlo)) for _, _, v in values)
         edges = {"tr": [], "tf": []}
-        for k in range(start, end):
+        # One window runs from mid-bit to mid-bit. The one after the last PRBS bit
+        # holds the rest of that bit and stops before the padding, which repeats it.
+        for k in range(start, end + (end == last)):
             before, after = bits[k - 1], bits[k]
-            where = f"lane {lane} bit {k}"
-            a, b = (starts[k - 1] + starts[k]) / 2, (starts[k] + starts[k + 1]) / 2
+            where = f"lane {lane} bit {min(k, last - 1)}"
+            a = (starts[k - 1] + starts[k]) / 2
+            b = (starts[k] + starts[k + 1]) / 2 if k < last else starts[last]
             diff = _window(time, d, a, b)
             cp = _crossing(_window(time, p, a, b), (pl + ph) / 2, before, after, where)
             cn = _crossing(_window(time, n, a, b), (nl + nh) / 2, 1 - before, 1 - after, where)

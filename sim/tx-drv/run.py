@@ -2,7 +2,8 @@
 
     plan        write every deck and batch requests into a work directory
     nominal     run the NOM decks (single units, so `klt sim` keeps them local)
-    submit      send the G135 requests to the batch fleet
+    submit      launch the G135 requests on the batch fleet and keep their job ids
+    fetch       wait for the launched jobs and download each one once
     crosscheck  run one named grid unit on this host, to compare with the fleet's
     collect     reduce every returned unit and write the per-point table
 
@@ -20,7 +21,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +36,12 @@ import reduce
 DUT = REPO / "design" / "netlist" / bench.DUT_NETLIST
 UNIT_TIMEOUT_S = 300
 JOB_TIMEOUT_S = 2400
+# Spec sections 2.1 and 4.1 pin IHP v0.3.0. A fleet worker stamps its PDK install
+# with the SHA-256 of the store version, so the expected stamp follows from the pin.
+PDK_VERSION = "0.3.0"
+PDK_STAMP_SHA256 = hashlib.sha256(PDK_VERSION.encode()).hexdigest()
+# SHA-256 of every ngspice library the decks reach, taken from the upstream v0.3.0 tag.
+MODEL_PINS = json.loads((HERE / f"models-v{PDK_VERSION}.json").read_text())
 EXTREMES = (("lo", "lo"), ("lo", "hi"), ("hi", "lo"), ("hi", "hi"))
 
 
@@ -90,6 +99,7 @@ def write_request(work: Path, name: str, points: list[bench.Point], backend: str
                "options": {"timeout_s": UNIT_TIMEOUT_S, "threads_per_worker": 1}}
     if backend == "batch":
         request["batch"] = {"capacity_wait_s": 600, "job_timeout_s": JOB_TIMEOUT_S}
+        request["models"]["pdk_expect"] = {"stamp_sha256": PDK_STAMP_SHA256}
     path = work / f"{name}.request.json"
     path.write_text(json.dumps(request, indent=1) + "\n")
     return path
@@ -117,38 +127,118 @@ def cmd_plan(args) -> int:
     return 0
 
 
-def execute(work: Path, name: str, backend: str, tag: str = "all") -> int:
-    """A failed retry must never expose a previous attempt as its own output."""
-    dest = work / "out" / name
-    if dest.exists():
-        previous = Path(tempfile.mkdtemp(prefix="previous-", dir=work))
-        dest.rename(previous / name)
-    argv = ["klt", "sim", str(work / f"{name}.request.json"), "--backend", backend,
-            "-o", str(dest), "--report-out", str(dest / "report.json"), "--format", "json"]
-    log = work / f"{name}.klt.log"
-    if backend == "batch":
-        argv += ["--wait-for-capacity", "600"]
-        log = work / f"submit-{tag}-{name}.log"
-    with log.open("w") as handle:
+def publish(work: Path, name: str, staged: Path) -> Path:
+    """Move a finished attempt to its permanent number. Published attempts never change."""
+    parent = work / "out" / name
+    parent.mkdir(parents=True, exist_ok=True)
+    number = 1 + max((int(p.name) for p in parent.iterdir()), default=0)
+    return staged.rename(parent / f"{number:03d}")
+
+
+def execute(work: Path, name: str, backend: str, *extra: str) -> tuple[int, Path]:
+    """Run klt once in a staging directory, then publish whatever it left there.
+
+    A failed attempt is published too, so it can never expose an earlier
+    attempt's output as its own.
+    """
+    staging = work / "staging"
+    staging.mkdir(exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=staging))
+    argv = ["klt", "sim", str(work / f"{name}.request.json"), "--backend", backend, *extra,
+            "-o", str(staged), "--report-out", str(staged / "report.json"), "--format", "json"]
+    with (staged / "klt.log").open("w") as handle:
         code = subprocess.run(argv, stdout=handle, stderr=subprocess.STDOUT, check=False).returncode
-    print(name, "exit", code, flush=True)
-    return abs(code)
+    attempt = publish(work, name, staged)
+    print(name, attempt.name, "exit", code, flush=True)
+    return abs(code), attempt
+
+
+JOBS_LOCK = threading.Lock()
+
+
+def load_jobs(work: Path) -> dict[str, str]:
+    path = work / "jobs.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def set_job(work: Path, name: str, job_id: str | None) -> None:
+    """Record a launch at once: the job outlives this process and this host."""
+    with JOBS_LOCK:
+        jobs = load_jobs(work)
+        jobs.pop(name, None)
+        if job_id:
+            jobs[name] = job_id
+        partial = work / "jobs.json.partial"
+        partial.write_text(json.dumps(jobs, indent=1, sort_keys=True) + "\n")
+        partial.replace(work / "jobs.json")
+
+
+def launch(work: Path, name: str) -> int:
+    """Start one fleet job without waiting for its result."""
+    set_job(work, name, None)
+    logs = work / "submit"
+    logs.mkdir(exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=logs))
+    argv = ["klt", "sim", str(work / f"{name}.request.json"), "--backend", "batch",
+            "--submit-only", "--wait-for-capacity", "600", "-o", str(staged), "--format", "json"]
+    with (staged / "klt.log").open("w") as log:
+        done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=log, text=True, check=False)
+    (staged / "submit.json").write_text(done.stdout)
+    try:
+        receipt = json.loads(done.stdout)
+        job_id = receipt["job_id"] if receipt["status"] == "submitted" else None
+    except (ValueError, KeyError, TypeError):
+        job_id = None
+    if done.returncode or not job_id:
+        print(name, "not launched, exit", done.returncode, flush=True)
+        return abs(done.returncode) or 1
+    set_job(work, name, job_id)
+    print(name, job_id, flush=True)
+    return 0
 
 
 def cmd_nominal(args) -> int:
-    return max(execute(args.work, f"nom_{p.unit_id}", "local") for p in nominal_points())
+    return max(execute(args.work, f"nom_{p.unit_id}", "local")[0] for p in nominal_points())
+
+
+def selected(args) -> list[str] | None:
+    """The requests named by --only, or None without it. An empty --only is refused."""
+    planned = json.loads((args.work / "manifest.json").read_text())["requests"]
+    if planned != sorted({grid_request(p) for p in grid_points()}):
+        raise SystemExit("batch plan differs from this revision")
+    if args.only is None:
+        return None
+    if not args.only or len(args.only) != len(set(args.only)) or not set(args.only) <= set(planned):
+        raise SystemExit("--only needs one or more distinct planned request names")
+    return args.only
 
 
 def cmd_submit(args) -> int:
-    # The D1 version of klt handles deck lists as individual batch requests.
-    planned = json.loads((args.work / "manifest.json").read_text())["requests"]
-    names = args.only or planned
-    if planned != sorted({grid_request(p) for p in grid_points()}):
-        raise SystemExit("batch plan differs from this revision")
-    if len(names) != len(set(names)) or not set(names) <= set(planned):
-        raise SystemExit("submit needs distinct planned request names")
+    names = selected(args)
+    if names is None:
+        names = json.loads((args.work / "manifest.json").read_text())["requests"]
     with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
-        return max(pool.map(lambda name: execute(args.work, name, "batch", args.tag), names))
+        return max(pool.map(lambda name: launch(args.work, name), names))
+
+
+def cmd_fetch(args) -> int:
+    """Download each launched job once. --jobs adopts job ids launched from another host."""
+    if args.jobs:
+        for name, job_id in json.loads(args.jobs.read_text()).items():
+            set_job(args.work, name, job_id)
+    jobs, published = load_jobs(args.work), attempts(args.work)
+    names = selected(args)
+    if names is None:
+        names = [name for name, job_id in sorted(jobs.items())
+                 if name not in published or published[name].job_id != job_id]
+    if not names:
+        print("no launched job left to fetch")
+        return 0
+    if not set(names) <= set(jobs):
+        raise SystemExit(f"no launched job for {sorted(set(names) - set(jobs))}")
+    with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
+        return max(pool.map(
+            lambda name: execute(args.work, name, "batch", "--attach", jobs[name])[0], names))
 
 
 def cmd_crosscheck(args) -> int:
@@ -156,24 +246,82 @@ def cmd_crosscheck(args) -> int:
     point = {p.unit_id: p for p in grid_points()}[args.unit]
     name = f"xcheck_{point.unit_id}"
     write_request(args.work, name, [point], "local")
-    return execute(args.work, name, "local")
+    return execute(args.work, name, "local")[0]
 
 
-def unit_dir(work: Path, point: bench.Point, request: str) -> Path:
-    return work / "out" / request / point.unit_id
+@dataclass(frozen=True)
+class Attempt:
+    """One published execution of a request, with its report read exactly once."""
+
+    path: Path
+    report: dict
+
+    @property
+    def job_id(self) -> str | None:
+        return mapping(mapping(self.report.get("environment")).get("remote")).get("job_id")
+
+
+def mapping(value) -> dict:
+    """Untrusted report metadata: anything that is not an object carries nothing."""
+    return value if isinstance(value, dict) else {}
+
+
+def attempts(work: Path) -> dict[str, Attempt]:
+    """The newest published attempt of every request.
+
+    Resolve this once per table or record. A retry publishes a new directory,
+    so it cannot change the rows or job metadata of a selection already made.
+    """
+    chosen = {}
+    for parent in sorted((work / "out").glob("*")):
+        path = max(parent.iterdir(), key=lambda p: int(p.name), default=None)
+        if path is None:
+            continue        # its first attempt is still being published
+        try:
+            report = json.loads((path / "report.json").read_bytes())
+        except (OSError, ValueError):
+            report = {}
+        chosen[parent.name] = Attempt(path, mapping(report))
+    return chosen
 
 
 class MissingUnit(reduce.RunError):
     """Neither unit artifacts nor an execution result were returned."""
 
 
-def verified_outputs(work: Path, point: bench.Point, request: str) -> tuple[dict, bytes, str]:
+def verify_models(report: dict, unit: dict, backend: str) -> None:
+    """Require the executed models to be the PDK release the spec pins.
+
+    A fleet worker stamps its PDK install. A local report has no stamp, so the
+    hashes of the files the run loaded are its evidence. Hashes that are
+    present must match on either backend. The OSDI files are compiled after
+    installation, so the release does not pin them.
+    """
+    if backend == "batch":
+        worker = report["environment"]["remote"]["worker_environment"]
+        pdk = worker["pdk"]
+        found = (pdk["variant"], pdk["install"]["version"], pdk["stamp_sha256"],
+                 pdk["stamp_scope"], pdk["models_staged"], worker["pdk_stamp_comparison"]["status"])
+        if found != (bench.PDK_VARIANT, PDK_VERSION, PDK_STAMP_SHA256, "executed", False, "match"):
+            raise reduce.RunError(f"worker models are not {bench.PDK_VARIANT} {PDK_VERSION}: {found}")
+    files = unit.get("host_resolved_files")
+    if files is None and backend == "batch":
+        return      # the runner predates per-file hashes
+    prefix = f"{bench.MODELS}/"
+    libraries = {name.removeprefix(prefix): digest for name, digest in files["sha256"].items()
+                 if not name.endswith(".osdi")}
+    if files["complete"] is not True or libraries != MODEL_PINS:
+        raise reduce.RunError(f"executed model files are not {bench.PDK_VARIANT} {PDK_VERSION}")
+
+
+def verified_outputs(work: Path, point: bench.Point, request: str,
+                     attempt: Attempt | None) -> tuple[dict, bytes, str]:
     """Verify the runner's completion record and the exact bytes we will grade."""
-    unit = unit_dir(work, point, request)
-    report_path = unit.parent / "report.json"
-    if not unit.exists() and not report_path.exists():
+    if attempt is None:
         raise MissingUnit("no output returned")
-    report = json.loads(report_path.read_text())
+    unit, report = attempt.path / point.unit_id, attempt.report
+    if not unit.exists() and not report:
+        raise MissingUnit("no output returned")
     matches = [item for item in report["units"]
                if isinstance(item, dict) and item.get("id") == point.unit_id]
     if not unit.exists() and not matches:
@@ -199,22 +347,23 @@ def verified_outputs(work: Path, point: bench.Point, request: str) -> tuple[dict
                 or entry["missing_outputs"] != [] or entry["deck"] != name
                 or entry["deck_sha256"] != digest or sorted(entry["outputs"]) != list(bench.OUTPUTS)):
             raise reduce.RunError("klt unit failed, timed out or disagrees with execution record")
+    verify_models(report, matches[0], backend)
     outputs = {name: (unit / name).read_bytes() for name in bench.OUTPUTS}
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
     if sorted(key["outputs"]) != list(bench.OUTPUTS) or hashes != completion["output_sha256"]:
         raise reduce.RunError("measurements differ from klt output hashes")
-    provenance = {"backend": backend, "deck_sha256": digest, "netlist_sha256": netlist,
+    provenance = {"backend": backend, "attempt": attempt.path.name, "deck_sha256": digest, "netlist_sha256": netlist,
                   "pads_sha256": hashes["pads.raw"], "scalars_sha256": hashes["scalars.txt"]}
     return provenance, outputs["pads.raw"], outputs["scalars.txt"].decode("ascii")
 
 
-def collect_point(work: Path, point: bench.Point, request: str) -> dict:
+def collect_point(work: Path, point: bench.Point, request: str, attempt: Attempt | None) -> dict:
     row = {"unit": point.unit_id, "request": request, "process": point.process, "temp_c": point.temp_c,
            "vdd1v2": point.vdd, "avcc": point.avcc, "rate_mhz": point.rate_mhz,
            "c_load_pf": point.c_load * 1e12, "bias": point.bias, "duty": point.duty,
            "status": "missing", "note": ""}
     try:
-        provenance, raw, text = verified_outputs(work, point, request)
+        provenance, raw, text = verified_outputs(work, point, request, attempt)
         row.update(provenance)
         result = reduce.reduce_run(point, text, raw)
         figures = reduce.worst(result)
@@ -226,8 +375,9 @@ def collect_point(work: Path, point: bench.Point, request: str) -> dict:
         row["status"] = "error"
         row["note"] = f"missing or unreadable {Path(exc.filename).name}" if exc.filename else str(exc)
         return row
-    except (ValueError, KeyError, TypeError) as exc:
-        row["status"], row["note"] = "error", str(exc)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        row["status"] = "error"
+        row["note"] = str(exc) if isinstance(exc, ValueError) else f"malformed klt metadata: {exc!r}"
         return row
     # Short edge-only runs do not supply section 5 power evidence.
     if point.prbs_periods < bench.POWER_PERIODS:
@@ -253,18 +403,22 @@ def write_csv(path: Path, rows: list[dict]) -> None:
                              for k, v in row.items()})
 
 
-def collect(work: Path) -> dict[str, list[dict]]:
+def collect(work: Path, chosen: dict[str, Attempt]) -> dict[str, list[dict]]:
+    """Every table from one selection of attempts."""
+    def rows(points, name):
+        return [collect_point(work, p, name(p), chosen.get(name(p))) for p in points]
+
     grid = grid_points()
     return {
-        "points": [collect_point(work, p, grid_request(p)) for p in grid],
-        "nominal": [collect_point(work, p, f"nom_{p.unit_id}") for p in nominal_points()],
-        "crosschecks": [collect_point(work, p, f"xcheck_{p.unit_id}") for p in grid
-                        if (work / f"xcheck_{p.unit_id}.request.json").exists()],
+        "points": rows(grid, grid_request),
+        "nominal": rows(nominal_points(), lambda p: f"nom_{p.unit_id}"),
+        "crosschecks": rows([p for p in grid if (work / f"xcheck_{p.unit_id}.request.json").exists()],
+                            lambda p: f"xcheck_{p.unit_id}"),
     }
 
 
 def cmd_collect(args) -> int:
-    for label, table in collect(args.work).items():
+    for label, table in collect(args.work, attempts(args.work)).items():
         write_csv(args.work / f"{label}.csv", table)
         counts: dict[str, int] = {}
         for row in table:
@@ -280,16 +434,19 @@ def main() -> int:
     sub.add_parser("plan")
     sub.add_parser("nominal")
     submit = sub.add_parser("submit")
-    submit.add_argument("--only", nargs="*", help="request names (default: all)")
+    submit.add_argument("--only", nargs="+", help="request names (default: all)")
     submit.add_argument("--max-in-flight", type=int, default=6)
-    submit.add_argument("--tag", default="all")
+    fetch = sub.add_parser("fetch")
+    fetch.add_argument("--only", nargs="+", help="request names (default: jobs not fetched yet)")
+    fetch.add_argument("--jobs", type=Path, help="jobs.json from the host that launched them")
+    fetch.add_argument("--max-in-flight", type=int, default=6)
     cross = sub.add_parser("crosscheck")
     cross.add_argument("unit", help="one grid unit id")
     sub.add_parser("collect")
     args = parser.parse_args()
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
-    return {"plan": cmd_plan, "nominal": cmd_nominal, "submit": cmd_submit,
+    return {"plan": cmd_plan, "nominal": cmd_nominal, "submit": cmd_submit, "fetch": cmd_fetch,
             "crosscheck": cmd_crosscheck, "collect": cmd_collect}[args.command](args)
 
 

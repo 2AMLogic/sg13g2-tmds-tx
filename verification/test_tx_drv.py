@@ -80,11 +80,21 @@ def measure(point, **changes):
     return reduce.reduce_run(point, scalars(point), synthetic_raw(point, **changes))
 
 
-def completed(work, point, request, text=None, **changes):
+WORKER = {"pdk": {"variant": bench.PDK_VARIANT, "install": {"version": "0.3.0"},
+                  "stamp_sha256": run.PDK_STAMP_SHA256, "stamp_scope": "executed",
+                  "stamp_text": "store:0.3.0", "models_staged": False},
+          "pdk_stamp_comparison": {"status": "match"}}
+
+MODEL_FILES = {"complete": True, "sha256": {
+    **{f"{bench.MODELS}/{name}": digest for name, digest in run.MODEL_PINS.items()},
+    f"{bench.OSDI}/psp103.osdi": "compiled on the host"}}
+
+
+def completed(work, point, request, text=None, attempt="001", job_id="job-a", **changes):
     """A klt unit.json and request report with the same execution identities."""
     backend = "batch" if request == run.grid_request(point) else "local"
     run.write_request(work, request, [point], backend)
-    unit = run.unit_dir(work, point, request)
+    unit = work / "out" / request / attempt / point.unit_id
     unit.mkdir(parents=True, exist_ok=True)
     name = f"{point.unit_id}.spice"
     (unit / "pads.raw").write_bytes(synthetic_raw(point, **changes))
@@ -99,8 +109,17 @@ def completed(work, point, request, text=None, **changes):
     (unit / "unit.json").write_text(json.dumps(evidence))
     report = unit.parent / "report.json"
     units = json.loads(report.read_text())["units"] if report.exists() else []
-    report.write_text(json.dumps({"backend": backend, "units": units + [result]}))
+    data = {"backend": backend, "units": units + [result], "environment": {}}
+    if backend == "local":
+        result["host_resolved_files"] = MODEL_FILES
+    else:
+        data["environment"]["remote"] = {"job_id": job_id, "worker_environment": WORKER}
+    report.write_text(json.dumps(data))
     return unit
+
+
+def collect_one(work, point, request):
+    return run.collect_point(work, point, request, run.attempts(work).get(request))
 
 
 class Stimulus(unittest.TestCase):
@@ -326,6 +345,26 @@ class Reduction(unittest.TestCase):
         with self.assertRaisesRegex(reduce.RunError, "lane 0 bit 60: unexpected crossing"):
             measure(point, extra={"v(tx0p)": glitch})
 
+    def test_pulse_anywhere_in_the_final_prbs_bit_is_an_error(self):
+        for periods, last in ((1, 176), (bench.POWER_PERIODS, 1319)):
+            point = bench.nominal(prbs_periods=periods)
+            bit = bench.lane_bits("0", periods)[last]
+            high, low = point.avcc, point.avcc - 0.5
+            start, width = bench.bit_start(point, last) + 300e-12, bench.bit_width(point, last)
+
+            def pulses(fraction):
+                t = start + fraction * width
+                return {f"v(tx0{side})": [(t - 10e-12, level), (t, high + low - level),
+                                          (t + 10e-12, level)]
+                        for side, level in (("p", high if bit else low), ("n", low if bit else high))}
+
+            for fraction in (0.32, 0.76, 0.97):
+                with self.subTest(last=last, fraction=fraction), \
+                        self.assertRaisesRegex(reduce.RunError, f"lane 0 bit {last}: "):
+                    measure(point, extra=pulses(fraction))
+            # The padding after the last bit is not part of the measurement.
+            measure(point, extra=pulses(1.3))
+
     def test_recrossing_within_a_commanded_edge_is_an_error(self):
         point = bench.nominal()
         t = bench.bit_start(point, 50) + 300e-12
@@ -393,7 +432,7 @@ class Execution(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 unit = completed(work, point, request)
-                get = partial(run.collect_point, work, point, request)
+                get = partial(collect_one, work, point, request)
 
                 row = get()
                 self.assertEqual(row["status"], "ok")
@@ -437,10 +476,10 @@ class Execution(unittest.TestCase):
         request = f"nom_{point.unit_id}"
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            unit = run.unit_dir(work, point, request)
+            unit = work / "out" / request / "001" / point.unit_id
             unit.mkdir(parents=True)
             (unit / "stdout.bin").write_text(scalars(point))
-            self.assertEqual(run.collect_point(work, point, request)["status"], "error")
+            self.assertEqual(collect_one(work, point, request)["status"], "error")
 
     def test_replan_and_failed_retry_preserve_but_isolate_old_results(self):
         point = bench.nominal()
@@ -451,20 +490,162 @@ class Execution(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 run.cmd_plan(SimpleNamespace(work=work))
             with patch.object(run.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as proc:
-                self.assertEqual(run.execute(work, request, "local"), 1)
+                code, attempt = run.execute(work, request, "local")
+                self.assertEqual((code, attempt.name), (1, "002"))
                 self.assertNotIn("--portable-paths", proc.call_args.args[0])
-            self.assertEqual(run.collect_point(work, point, request)["status"], "missing")
-            self.assertEqual(len(list(work.glob("previous-*/*/*/unit.json"))), 1)
+            self.assertEqual(collect_one(work, point, request)["status"], "missing")
+            self.assertEqual(len(list((work / "out" / request / "001").glob("*/unit.json"))), 1)
 
     def test_batch_requests_stay_on_fleet_and_wait_for_capacity(self):
+        receipt = SimpleNamespace(returncode=0, stdout='{"status": "submitted", "job_id": "job-a"}')
+        refused = SimpleNamespace(returncode=1, stdout='{"error": {"code": "batch_no_capacity"}}')
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            with patch.object(run.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as proc:
-                run.execute(work, "one", "batch")
+            with patch.object(run.subprocess, "run", return_value=receipt) as proc:
+                self.assertEqual(run.launch(work, "one"), 0)
             args = proc.call_args.args[0]
             self.assertEqual(args[args.index("--backend") + 1], "batch")
             self.assertEqual(args[args.index("--wait-for-capacity") + 1], "600")
-            self.assertNotIn("--batch-set", args)
+            self.assertEqual(run.load_jobs(work), {"one": "job-a"})
+            with patch.object(run.subprocess, "run", return_value=refused):
+                self.assertEqual(run.launch(work, "one"), 1)
+            self.assertEqual(run.load_jobs(work), {})
+
+    def test_an_empty_selection_launches_and_fetches_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(SimpleNamespace(work=work))
+            run.set_job(work, "f25_c0_bhi_dhi", "job-a")
+            for command in ("submit", "fetch"):
+                with self.subTest(command=command), patch.object(run.subprocess, "run") as proc, \
+                        patch.object(sys, "stderr"):
+                    with patch.object(sys, "argv", ["run.py", "--work", tmp, command, "--only"]), \
+                            self.assertRaises(SystemExit) as refused:
+                        run.main()
+                    self.assertNotEqual(refused.exception.code, 0)
+                    with self.assertRaises(SystemExit):
+                        getattr(run, f"cmd_{command}")(
+                            SimpleNamespace(work=work, only=[], jobs=None, max_in_flight=1))
+                    proc.assert_not_called()
+
+    def test_fetch_attaches_each_launched_job_once(self):
+        name = "f25_c0_bhi_dhi"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(SimpleNamespace(work=work))
+            jobs = work / "elsewhere.json"
+            jobs.write_text(json.dumps({name: "job-a"}))
+            args = SimpleNamespace(work=work, only=None, jobs=jobs, max_in_flight=1)
+
+            def klt(argv, **_):
+                report = {"units": [], "environment": {"remote": {"job_id": "job-a"}}}
+                Path(argv[argv.index("--report-out") + 1]).write_text(json.dumps(report))
+                return SimpleNamespace(returncode=0)
+
+            with patch.object(run.subprocess, "run", side_effect=klt) as proc:
+                self.assertEqual(run.cmd_fetch(args), 0)
+                argv = proc.call_args.args[0]
+                self.assertEqual(argv[argv.index("--attach") + 1], "job-a")
+                self.assertEqual(run.cmd_fetch(args), 0)
+                self.assertEqual(proc.call_count, 1)
+
+    def test_a_retry_during_collection_cannot_mix_attempts(self):
+        """Job A has one 90 ps unit and one 150 ps unit. Job B, published mid-read, has 60 ps."""
+        points = [p for p in run.grid_points() if p.cond_id == "f74p25_c0_blo_dlo"][:2]
+        request = run.grid_request(points[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            completed(work, points[0], request, edge=90e-12 / 0.6)
+            completed(work, points[1], request, edge=150e-12 / 0.6)
+            real = run.collect_point
+
+            def racing(*args):
+                row = real(*args)
+                if not (work / "out" / request / "002").exists():
+                    for point in points:
+                        completed(work, point, request, attempt="002", job_id="job-b", edge=60e-12 / 0.6)
+                return row
+
+            with patch.object(run, "grid_points", return_value=points), \
+                    patch.object(run, "nominal_points", return_value=[]):
+                chosen = run.attempts(work)
+                with patch.object(run, "collect_point", side_effect=racing):
+                    rows = run.collect(work, chosen)["points"]
+                self.assertEqual([r["attempt"] for r in rows], ["001", "001"])
+                self.assertEqual([round(r["e2b_tr_min_s"] * 1e12) for r in rows], [90, 150])
+                self.assertEqual(record.fleet_summary(chosen, [request])[request]["job_id"], "job-a")
+                after = run.attempts(work)
+                rows = run.collect(work, after)["points"]
+                self.assertEqual([r["missed"] for r in rows], ["E2a_min E2b_min"] * 2)
+                self.assertEqual(record.fleet_summary(after, [request])[request]["job_id"], "job-b")
+
+    def test_models_other_than_the_pinned_pdk_are_never_graded(self):
+        point = run.grid_points()[0]
+        request = run.grid_request(point)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            path = completed(work, point, request).parent / "report.json"
+            good = path.read_text()
+            self.assertEqual(collect_one(work, point, request)["status"], "ok")
+
+            def remote(data):
+                return data["environment"]["remote"]
+
+            def worker(data):
+                return remote(data)["worker_environment"]
+
+            cases = {
+                "other release": lambda d: worker(d)["pdk"].update(
+                    install={"version": "0.2.0"}, stamp_text="store:0.2.0", stamp_sha256="0" * 64),
+                "stamp mismatch": lambda d: worker(d)["pdk_stamp_comparison"].update(status="mismatch"),
+                "not comparable": lambda d: worker(d)["pdk_stamp_comparison"].update(status="not_comparable"),
+                "staged models": lambda d: worker(d)["pdk"].update(models_staged=True),
+                "image scope": lambda d: worker(d)["pdk"].update(stamp_scope="image"),
+                "no worker": lambda d: remote(d).pop("worker_environment"),
+                "worker is a list": lambda d: remote(d).update(worker_environment=["x"]),
+                "pdk is a list": lambda d: worker(d).update(pdk=["x"]),
+                "install is text": lambda d: worker(d)["pdk"].update(install="0.3.0"),
+                "remote is a list": lambda d: d["environment"].update(remote=["x"]),
+                "environment is a list": lambda d: d.update(environment=["x"]),
+                "files is a list": lambda d: d["units"][0].update(host_resolved_files=["x"]),
+                "hashes is a list": lambda d: d["units"][0].update(
+                    host_resolved_files={"complete": True, "sha256": ["x"]}),
+                "missing model": lambda d: d["units"][0].update(
+                    host_resolved_files={"complete": False, "sha256": {"a.lib": None}}),
+                "other model bytes": lambda d: d["units"][0].update(host_resolved_files={
+                    "complete": True, "sha256": {**MODEL_FILES["sha256"],
+                                                 f"{bench.MODELS}/cornerMOSlv.lib": "0" * 64}}),
+            }
+            for case, damage in cases.items():
+                with self.subTest(case=case):
+                    data = json.loads(good)
+                    damage(data)
+                    path.write_text(json.dumps(data))
+                    chosen = run.attempts(work)
+                    row = run.collect_point(work, point, request, chosen[request])
+                    self.assertEqual(row["status"], "error")
+                    self.assertNotIn("missed", row)
+                    record.fleet_summary(chosen, [request])
+            data = json.loads(good)
+            data["units"][0]["host_resolved_files"] = MODEL_FILES
+            path.write_text(json.dumps(data))
+            self.assertEqual(collect_one(work, point, request)["status"], "ok")
+
+    def test_local_runs_need_the_hashes_of_the_pinned_models(self):
+        point = bench.nominal()
+        request = f"nom_{point.unit_id}"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            path = completed(work, point, request).parent / "report.json"
+            self.assertEqual(collect_one(work, point, request)["status"], "ok")
+            for files in (None, {"complete": True, "sha256": {}}, {**MODEL_FILES, "complete": False}):
+                with self.subTest(files=files):
+                    data = json.loads(path.read_text())
+                    data["units"][0]["host_resolved_files"] = files
+                    path.write_text(json.dumps(data))
+                    self.assertEqual(collect_one(work, point, request)["status"], "error")
 
     def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
         point, nom = run.grid_points()[0], bench.nominal()
@@ -485,6 +666,9 @@ class Execution(unittest.TestCase):
                 when += dt.timedelta(seconds=1)
                 (grid / "pads.raw").write_bytes(b"other waveform")
                 (local / "unit.json").write_text("{}")
+                report = json.loads((grid.parent / "report.json").read_text())
+                report["units"][0]["host_resolved_files"] = ["x"]
+                (grid.parent / "report.json").write_text(json.dumps(report))
                 (work / "nominal.csv").write_text("unit,status\nstale,ok\n")
                 md = record.write_record(work, when, work / "records", supersedes=first.stem)
                 self.assertIn(f"Supersedes [{first.stem}]", md.read_text())
@@ -509,7 +693,7 @@ class Record(unittest.TestCase):
             completed(work, points[1], request, swing=0.3)
             bad = scalars(points[2]).replace("R pterm_0p 0.0025\n", "")
             completed(work, points[2], request, text=bad)
-            rows = [run.collect_point(work, point, run.grid_request(point)) for point in points]
+            rows = [collect_one(work, point, run.grid_request(point)) for point in points]
             run.write_csv(work / "points.csv", rows)
             return points, record.load_csv(work / "points.csv")
 

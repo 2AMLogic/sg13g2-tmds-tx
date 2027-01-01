@@ -43,7 +43,8 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 | `waveform.py` | Validates and reads ngspice binary pad waveforms |
 | `reduce.py` | Turns a deck's output into the section 3 figures and grades each bound `met`, `marginal` or `missed` |
 | `reference.py` | Independently samples 201 points per window and checks levels, each E2 phase and direction, and skew |
-| `run.py` | `plan`, `nominal`, `submit`, `collect` through `klt sim` deck-list requests |
+| `run.py` | `plan`, `nominal`, `submit`, `fetch`, `crosscheck`, `collect` through `klt sim` deck-list requests |
+| `models-v0.3.0.json` | SHA-256 of every ngspice library the decks load, taken from the upstream IHP-Open-PDK `v0.3.0` tag |
 | `record.py` | Revalidates and remeasures the original outputs to write the record |
 | `device_probe.py` | One DC sweep of an HV and an LV NMOS at a chosen corner: the measurement behind the output-stage choice in `design/README.md` |
 | `records/` | Append-only records. A later record supersedes an earlier one by saying so; none is edited or deleted |
@@ -61,26 +62,41 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 python3 -m unittest -v verification.test_tx_drv
 python3 sim/tx-drv/run.py plan       # decks and requests under sim/tx-drv/_build/g135
 python3 sim/tx-drv/run.py nominal    # five single units on this host
-python3 sim/tx-drv/run.py submit     # 48 requests to the batch fleet
+python3 sim/tx-drv/run.py submit     # launch 48 requests on the batch fleet
+python3 sim/tx-drv/run.py fetch      # wait for the jobs and download them
 python3 sim/tx-drv/run.py collect    # points.csv, nominal.csv and crosschecks.csv
 python3 sim/tx-drv/record.py         # sim/tx-drv/records/<record-id>.md
 ```
 
-Use ngspice 47 or newer and `klt sim` with deck-list support. The
-[revision used for D1](../../flow/README.md#d1-encoder-synthesis) supports
-the direct requests here. It rejects `--portable-paths` and its
-`--batch-set` preflight expects a different request format. Set `PDK_ROOT`
-to the parent of the [prepared `ihp-sg13g2` directory](../README.md#prepare-the-models)
+Use ngspice 47 or newer. Set `PDK_ROOT` to the parent of the
+[prepared `ihp-sg13g2` directory](../README.md#prepare-the-models)
 with its models and PSP103 OSDI libraries.
+
+**klt client.** This bench was last run with `klt`
+0.10.19.dev27+g613616fd7ee7 (klayout-tools commit `613616fd7ee7`) on the
+submitting host. Fleet jobs need a client with the same major and minor
+version as the fleet runner, which was 0.10.9 for the last complete sweep.
+The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
+0.9.x. The runner refuses it with exit 87 before simulating, so do not use
+it here. Local runs need a client whose reports list `host_resolved_files`.
 
 `plan` requires an empty directory. To keep multiple runs, pass
 `--work <directory>` before each `run.py` subcommand and to `record.py`.
 `submit` needs the fleet provision script (`KLT_BATCH_PROVISION_SCRIPT`)
-and the configured AWS submission profile. Each request uses
-`--backend batch --wait-for-capacity 600`. Up to six run concurrently by
-default. Retry selected requests with `submit --only <request> ...` using
-names from `manifest.json`. Retries move prior outputs into `previous-*`
-under the work directory before launch.
+and the configured AWS submission profile. It launches each request with
+`--submit-only --wait-for-capacity 600`, up to six at a time, and saves each
+job id in `jobs.json` as soon as the job starts. Jobs keep running after
+`submit` exits. Relaunch selected requests with `submit --only <request> ...`
+using names from `manifest.json`. An empty `--only` is refused.
+
+`fetch` downloads the jobs in `jobs.json` that have not been downloaded yet.
+To collect from another host, check out the same bench, run `plan` there and
+pass the launching host's file with `fetch --jobs <file>`.
+
+Every execution is published as a new directory `out/<request>/<number>/`
+that is never changed afterwards, including failed ones. `collect` and
+`record.py` choose the newest attempt of each request once, then take every
+row and all job metadata from that choice.
 
 `run.py crosscheck <unit>` runs one grid deck locally for comparison. For
 example, the loaded sf corner checked in review can be reproduced with
@@ -102,8 +118,17 @@ current revision. The reducer reads only the two declared outputs,
 `pads.raw` and `scalars.txt`, after checking their SHA-256 hashes against
 the completion record. Console logs and scratch CSVs supply no measurements.
 
+The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
+A fleet result needs the worker's own PDK stamp for that release and a
+matching comparison against the stamp pinned in the request. A local result
+needs the SHA-256 of every library it loaded to equal `models-v0.3.0.json`.
+A fleet report that lists file hashes must pass that check too. The OSDI
+files are compiled after installation, so the record lists their hashes but
+no pin covers them.
+
 Missing, duplicate or nonfinite scalar values, incomplete traces, missing
-edges, extra crossings and failed identity checks produce an `error` row.
+edges, extra crossings up to the end of the last PRBS bit, malformed
+metadata and failed identity checks produce an `error` row.
 A unit with no result or artifacts is `missing`. Neither status earns a grade.
 The record keeps one row per planned grid unit even when a request fails.
 

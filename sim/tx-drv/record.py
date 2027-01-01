@@ -174,35 +174,28 @@ def condition_table(rows: list[dict], fleet: dict) -> list[str]:
     return lines
 
 
-def fleet_summary(work: Path, conds: list[str]) -> dict:
+def fleet_summary(chosen: dict[str, run.Attempt], conds: list[str]) -> dict:
     """What `klt sim` reported for each request: job, counts, versions, model files."""
     out = {}
     for cond in conds:
-        path = work / "out" / cond / "report.json"
-        if not path.exists():
+        if cond not in chosen or not isinstance(chosen[cond].report.get("units"), list):
             continue
-        try:
-            report = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(report, dict) or not isinstance(report.get("units"), list):
-            continue
-        env = report.get("environment") or {}
-        remote = env.get("remote") or {}
+        report = chosen[cond].report
+        env = run.mapping(report.get("environment"))
+        remote = run.mapping(env.get("remote"))
         hashes = {}
-        for unit in report.get("units", []):
-            if not isinstance(unit, dict):
-                continue
-            files = (unit.get("host_resolved_files") or {}).get("sha256") or {}
+        for unit in report["units"]:
+            files = run.mapping(run.mapping(run.mapping(unit).get("host_resolved_files")).get("sha256"))
             digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
             hashes.setdefault(digest, {"units": 0, "files": files})["units"] += 1
         out[cond] = {
+            "attempt": chosen[cond].path.name,
             "status": report.get("status"), "backend": report.get("backend"),
             "unit_count": report.get("unit_count"), "passed": report.get("passed"),
             "errored": report.get("errored"), "timed_out": report.get("timed_out"),
-            "job_id": remote.get("job_id") if isinstance(remote, dict) else None,
+            "job_id": remote.get("job_id"),
             "engine_version": env.get("engine_version"), "klt_version": env.get("klt_version"),
-            "remote": _remote(remote) if isinstance(remote, dict) else {},
+            "remote": _remote(remote),
             "model_file_sets": [m for m in hashes.values() if m["files"]],
         }
     return out
@@ -215,12 +208,13 @@ def _remote(remote: dict) -> dict:
             "runner_compatibility", "client_submitted_at", "client_launched_at",
             "client_collected_at", "capacity_wait", "models_lib_comparison")
     out = {k: remote[k] for k in keep if k in remote}
-    worker = remote.get("worker_environment") or {}
-    simulator = worker.get("simulator") or {}
+    worker = run.mapping(remote.get("worker_environment"))
+    simulator = run.mapping(worker.get("simulator"))
+    pdk = run.mapping(worker.get("pdk"))
     out["worker"] = {
-        "pdk": worker.get("pdk"), "cpu_model": worker.get("cpu_model"),
+        "pdk": {**pdk, "install": run.mapping(pdk.get("install"))} if pdk else None, "cpu_model": worker.get("cpu_model"),
         "simulator_sha256": simulator.get("binary_sha256"),
-        "simulator_banner": (simulator.get("version_banner") or "").strip().splitlines()[1:2],
+        "simulator_banner": str(simulator.get("version_banner") or "").strip().splitlines()[1:2],
         "pdk_stamp_comparison": worker.get("pdk_stamp_comparison"),
     }
     return out
@@ -242,13 +236,14 @@ def crosschecks(rows: list[dict], local: list[dict]) -> list[dict]:
     return checks
 
 
-def reference_checks(work: Path, local: list[dict]) -> list[dict]:
+def reference_checks(work: Path, chosen: dict[str, run.Attempt], local: list[dict]) -> list[dict]:
     """Independently check the NOM and individual corner measurements."""
     checks = []
     points = {p.unit_id: p for p in run.grid_points() + run.nominal_points()}
     for row in ok_rows(local):
         point = points[row["unit"]]
-        provenance, raw, text = run.verified_outputs(work, point, row["request"])
+        provenance, raw, text = run.verified_outputs(
+            work, point, row["request"], chosen[row["request"]])
         if any(row[k] != v for k, v in provenance.items()):
             raise SystemExit(f"{point.unit_id} changed while recording")
         reduced = reduce.reduce_run(point, text, raw)
@@ -258,7 +253,7 @@ def reference_checks(work: Path, local: list[dict]) -> list[dict]:
 
 def capacity_refusals(work: Path) -> tuple[int, str]:
     total, sample = 0, ""
-    for log in sorted(work.glob("submit-*.log")):
+    for log in sorted(work.glob("submit/*/klt.log")):
         for line in log.read_text(errors="replace").splitlines():
             if "batch_no_capacity" in line:
                 total += 1
@@ -376,14 +371,16 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     record_md, record_dir = out_root / f"{record_id}.md", out_root / record_id
     if record_md.exists() or record_dir.exists():
         raise SystemExit(f"record {record_id} exists; records are append-only")
-    tables = run.collect(work)
+    # One selection of immutable attempts supplies every row, summary and check.
+    chosen = run.attempts(work)
+    tables = run.collect(work, chosen)
     rows, nominal, local = tables["points"], tables["nominal"], tables["crosschecks"]
     if (manifest["requests"] != sorted({r["request"] for r in rows})
             or manifest["grid_units"] != len(rows)
             or manifest["nominal_units"] != [r["unit"] for r in nominal]):
         raise SystemExit("plan differs from this revision, use a fresh work directory")
-    fleet = fleet_summary(work, manifest["requests"])
-    checks = reference_checks(work, nominal + local)
+    fleet = fleet_summary(chosen, manifest["requests"])
+    checks = reference_checks(work, chosen, nominal + local)
     cross = crosschecks(rows, local)
     refusals, refusal_text = capacity_refusals(work)
 
@@ -391,8 +388,8 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     n = Counter(r["status"] for r in rows)
     any_missed = sum(1 for r in ok_rows(rows) if r.get("missed"))
     any_marginal = sum(1 for r in ok_rows(rows) if r.get("marginal") and not r.get("missed"))
-    nominal_fleet = fleet_summary(work, [f"nom_{p.unit_id}" for p in run.nominal_points()])
-    local_reports = fleet_summary(work, [row["request"] for row in local])
+    nominal_fleet = fleet_summary(chosen, [f"nom_{p.unit_id}" for p in run.nominal_points()])
+    local_reports = fleet_summary(chosen, [row["request"] for row in local])
     reports = list(fleet.values()) + list(nominal_fleet.values()) + list(local_reports.values())
     engines = sorted({str(v["engine_version"]) for v in reports if v.get("engine_version")})
     klts = sorted({str(v["klt_version"]) for v in reports if v.get("klt_version")})
@@ -530,7 +527,8 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         "python3 sim/tx-drv/run.py plan",
         "python3 sim/tx-drv/run.py nominal       # five single units, local",
         *(f"python3 sim/tx-drv/run.py crosscheck {r['unit']}" for r in local),
-        "python3 sim/tx-drv/run.py submit        # batch fleet",
+        "python3 sim/tx-drv/run.py submit        # launch on the batch fleet",
+        "python3 sim/tx-drv/run.py fetch         # wait for the jobs and download them",
         "python3 sim/tx-drv/run.py collect",
         "python3 sim/tx-drv/record.py",
         "```", "",
