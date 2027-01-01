@@ -19,13 +19,14 @@ import errno
 import fcntl
 import hashlib
 import json
+import multiprocessing
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -556,10 +557,14 @@ def write_csv(path: Path, rows: list[dict]) -> None:
                              for k, v in row.items()})
 
 
-def collect(work: Path, chosen: dict[str, Attempt]) -> dict[str, list[dict]]:
-    """Every table from one selection of attempts."""
+def collect(work: Path, chosen: dict[str, Attempt], workers: int = 1) -> dict[str, list[dict]]:
+    """Every table from one selection of attempts, whatever the number of processes."""
     def rows(points, name):
-        return [collect_point(work, p, name(p), chosen.get(name(p))) for p in points]
+        args = [(work, p, name(p), chosen.get(name(p))) for p in points]
+        if workers == 1:
+            return [collect_point(*a) for a in args]
+        with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) as pool:
+            return list(pool.map(collect_point, *zip(*args), chunksize=8)) if args else []
 
     grid = grid_points()
     requests = {path.name for path in work.glob("xcheck_*.request.json")}
@@ -583,7 +588,7 @@ def fastest_edge(row: dict) -> tuple[float, str]:
 
 
 def cmd_collect(args) -> int:
-    tables = collect(args.work, attempts(args.work))
+    tables = collect(args.work, attempts(args.work), args.workers)
     for label, table in tables.items():
         write_csv(args.work / f"{label}.csv", table)
         counts: dict[str, int] = {}
@@ -620,7 +625,8 @@ def main() -> int:
     cross.add_argument("unit", help="one grid unit id")
     cross.add_argument("--max-step-ps", type=int, choices=bench.CHECK_STEPS_PS,
                        help="refine a zero-load transient (default: same UI/32 deck as the fleet)")
-    sub.add_parser("collect")
+    table = sub.add_parser("collect")
+    table.add_argument("--workers", type=int, default=1, choices=(1, 2), help="measurement processes")
     args = parser.parse_args()
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)

@@ -913,6 +913,22 @@ class Execution(unittest.TestCase):
             local = json.loads((md.with_suffix("") / "fleet.json").read_text())["local"]
             self.assertEqual(local[f"xcheck_{point.deck_id}"]["ngspice_init"]["lines"][-1], "option reltol=0.01")
 
+    def test_two_measurement_processes_return_the_same_tables(self):
+        points = [p for p in run.grid_points() if p.cond_id == "f74p25_c0_blo_dlo"][:12]
+        request = run.grid_request(points[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for n, point in enumerate(points[:10]):  # the last two stay missing
+                completed(work, point, request, edge=(60 + 10 * n) * 1e-12 / 0.6)
+            (work / "out" / request / "001" / points[3].unit_id / "pads.raw").write_bytes(b"damaged")
+            with patch.object(run, "grid_points", return_value=points), \
+                    patch.object(run, "nominal_points", return_value=[]):
+                chosen = run.attempts(work)
+                tables = run.collect(work, chosen)
+                self.assertEqual(run.collect(work, chosen, 2), tables)
+            self.assertEqual([r["status"] for r in tables["points"]],
+                             ["ok"] * 3 + ["error"] + ["ok"] * 6 + ["missing"] * 2)
+
     def test_a_retry_during_collection_cannot_mix_attempts(self):
         """Job A has one 90 ps unit and one 150 ps unit. Job B, published mid-read, has 60 ps."""
         points = [p for p in run.grid_points() if p.cond_id == "f74p25_c0_blo_dlo"][:2]
@@ -1162,7 +1178,7 @@ class Execution(unittest.TestCase):
                   "crosschecks": [row("local", 25, e2b_tf_min_s=75e-12)]}
         with tempfile.TemporaryDirectory() as tmp, patch.object(run, "collect", return_value=tables), \
                 patch.object(run, "print") as output:
-            run.cmd_collect(SimpleNamespace(work=Path(tmp)))
+            run.cmd_collect(SimpleNamespace(work=Path(tmp), workers=1))
             output.assert_any_call("25 MHz zero load (2/2 verified), fastest UI/32 edge E2(b) fall 81.00 ps at fast")
             output.assert_any_call("74.25 MHz zero load (1/2 verified), fastest UI/32 edge E2(a) rise 88.00 ps at other")
 
@@ -1228,7 +1244,7 @@ class Execution(unittest.TestCase):
                 run.cmd_plan(SimpleNamespace(work=work))
                 grid = completed(work, point, run.grid_request(point))
                 local = completed(work, nom, f"nom_{nom.unit_id}")
-                run.cmd_collect(SimpleNamespace(work=work))
+                run.cmd_collect(SimpleNamespace(work=work, workers=1))
                 first = record.write_record(work, when, work / "records")
                 self.assertIn("1 of 1 planned fleet units returned a verified result", first.read_text())
                 self.assertIn("Fleet at 74.25 MHz", first.read_text())

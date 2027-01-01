@@ -73,19 +73,22 @@ python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
 python3 sim/tx-drv/run.py submit
 python3 sim/tx-drv/run.py fetch
 python3 sim/tx-drv/run.py nominal
-python3 sim/tx-drv/run.py collect
+python3 sim/tx-drv/run.py collect --workers 2
 ```
 
 Resume at the failed command in the same directory. Keep the updated
 `jobs.json` when changing hosts. Repeat `submit` after capacity refusals
 and `fetch` after download failures. Plain `fetch` can run in a second
 terminal while `submit` waits for capacity. Repeat it after the last launch.
+`collect` and `record.py` each remeasure every returned waveform. One loaded
+unit takes about 0.4 s of CPU time, and several times that on a busy host.
+Both accept `--workers 2`.
 
 Investigate any missing or unusable rows. At each rate, `collect` names
 the fastest verified zero-load unit so far. Check for 540 of 540 at each
 rate, then [repeat those units at finer steps](#check-the-solver-step).
 Append the complete sweep with
-`python3 sim/tx-drv/record.py --supersedes 20270101-100345-6eb99ba`.
+`python3 sim/tx-drv/record.py --workers 2 --supersedes 20270101-100345-6eb99ba`.
 Include any missed or marginal bounds.
 
 ## Run it
@@ -105,9 +108,9 @@ Use ngspice 47 or newer. Set `PDK_ROOT` to the parent of the
 with its models and PSP103 OSDI libraries.
 
 **klt client.** This bench was last run with `klt`
-0.10.19.dev27+g613616fd7ee7 (klayout-tools commit `613616fd7ee7`) on the
+0.10.19.dev65+gd324d0830b80 (klayout-tools commit `d324d0830b80`) on the
 submitting host. Fleet jobs need a client with the same major and minor
-version as the fleet runner, which was 0.10.9 for the last complete sweep.
+version as the fleet runner, which was 0.10.9 for the 17 saved jobs.
 The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
 0.9.x. The runner refuses it with exit 87 before simulating, so do not use
 it here. Use a client whose reports list `output_sha256` for each unit and, for
@@ -131,13 +134,16 @@ pass the launching host's file with `fetch --jobs <file>`. A work directory
 has one process lock for submissions and imports. These writers wait
 for each other. Without `--jobs`, `fetch` reads the last atomically saved
 list immediately. It picks up later launches on the next invocation.
+If klt stops waiting before a job ends, `fetch` fails and the request stays
+`missing`. The next `fetch` attaches to the same job and launches nothing.
 An unknown or repeated request name, an invalid job ID, a conflict with a
 saved ID or an invalid `--only` selection cancels the entire import before
 any download. Use a fresh plan to import a different set of jobs for the
 same requests.
 
 Every execution is published as a new directory `out/<request>/<number>/`
-that is never changed afterwards, including failed ones. `collect` and
+that is never changed afterwards, including failed ones. Downloads that
+finish together each get their own number. `collect` and
 `record.py` read `jobs.json` once and answer each grid request only with a
 download of the job saved there, whichever download finished last. A request
 whose saved job has not been downloaded counts as `missing`. Local requests
@@ -200,6 +206,13 @@ the completion record. Console logs and scratch CSVs supply no measurements.
 agree on the output and netlist hashes, on the model files or worker PDK stamp,
 and on every other field both carry. A report from another run of the same deck
 is an error, even if its models are the pinned ones.
+
+The deck hash does not cover ngspice's init file, where one extra line such as
+`option reltol=0.01` changes the solution. klt records the init settings of the
+host that ran the simulator. They must be exactly the bench's own,
+`set num_threads=1`, for local and fleet units alike. Any other setting, or none
+recorded, is an error. The solver-step and local versus fleet comparisons
+therefore never mix settings. Each verified row lists them in `ngspice_init`.
 
 The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
 `record.py` requires the model pins, bench code and design to match HEAD.

@@ -445,7 +445,7 @@ def stress_section(rows: list[dict]) -> list[str]:
 
 
 def write_record(work: Path, when: dt.datetime, out_root: Path,
-                 supersedes: str | None = None, note: str = "") -> Path:
+                 supersedes: str | None = None, note: str = "", workers: int = 1) -> Path:
     if supersedes and (not RECORD_ID_RE.fullmatch(supersedes)
                        or not (out_root / f"{supersedes}.md").is_file()):
         raise SystemExit("supersedes must name an existing record")
@@ -465,7 +465,7 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         raise SystemExit(f"record {record_id} exists; records are append-only")
     # One selection of immutable attempts supplies every row, summary and check.
     chosen = run.attempts(work)
-    tables = run.collect(work, chosen)
+    tables = run.collect(work, chosen, workers)
     rows, nominal, local = tables["points"], tables["nominal"], tables["crosschecks"]
     if (manifest["requests"] != sorted({r["request"] for r in rows})
             or manifest["grid_units"] != len(rows)
@@ -683,9 +683,10 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=HERE / "records")
     parser.add_argument("--supersedes", help="id of the earlier record")
     parser.add_argument("--note", default="", help="run circumstances to include in the record")
+    parser.add_argument("--workers", type=int, default=1, choices=(1, 2), help="measurement processes")
     args = parser.parse_args()
     path = write_record(args.work.resolve(), dt.datetime.now(dt.timezone.utc), args.out.resolve(),
-                        args.supersedes, args.note)
+                        args.supersedes, args.note, args.workers)
     print(path.relative_to(REPO) if path.is_relative_to(REPO) else path)
     return 0
 
