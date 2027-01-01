@@ -6,6 +6,9 @@ import cocotb
 from cocotb.triggers import Timer
 
 CONTROL = (0b1101010100, 0b0010101011, 0b0101010100, 0b1010101011)
+# spec/target-spec.md §1, "Level-reference sequence": DVI 1.0 §§4.7.1, 4.7.4.
+ALL_ONES, ALL_ZEROS, FIRST_ZERO_BYTE = 0b1111111111, 0b0000000000, 0b0100000000
+LEVEL_REFERENCE_BYTES = [0x00, 0x00] + [0xfe, 0x00] * 12
 HALF_UI_FS = round(1e15 / (2 * 742.5e6))
 
 
@@ -104,3 +107,44 @@ async def channel_720p60(dut):
     restart = [(0, ctrl, 0) for ctrl in (3, 1, 2, 0)]
     restart.extend((byte, 0, 1) for byte in (0xa3, 0x5c, 0xed, 0x01, 0x00))
     await check_stream(dut, restart + [(0, 1, 0)] * 4)
+
+
+@cocotb.test()
+async def level_reference_sequence(dut):
+    """The DVI level-reference sequence is reachable from the pixel interface.
+
+    `spec/target-spec.md` §1 states that both reference characters are in the
+    encoder's output code set and documents the vector that produces them, so
+    E2 measurement (a) may be driven end to end instead of injecting characters
+    at the serializer's 10-bit input. This is that claim's testbench.
+    """
+    dut.clk_pix.value = 0
+    dut.clk_bit.value = 0
+    dut.rst.value = 0
+    await Timer(1, unit="fs")
+
+    # Blanking, then active video: a doubled 0x00 primes the running disparity
+    # to -8, after which repeating 0x00/0xfe sustains the sequence.
+    stream = [(0, 0, 0)] * 4
+    stream.extend((byte, 0, 1) for byte in LEVEL_REFERENCE_BYTES)
+
+    # The whole lane on this stimulus, against the independent reference model.
+    await check_stream(dut, stream)
+
+    # And the literal characters §1 names, read off the encoder output.
+    dut.rst.value = 1
+    await drive_pixel(dut, 0xff, 3, 1)
+    dut.rst.value = 0
+    observed = []
+    for data, ctrl, de in stream:
+        await drive_pixel(dut, data, ctrl, de)
+        observed.append(int(dut.tmds.value))
+
+    start = observed.index(ALL_ONES)
+    assert observed[start - 1] == FIRST_ZERO_BYTE, \
+        f"first active character {observed[start - 1]:#05x} != {FIRST_ZERO_BYTE:#05x}"
+    tail = observed[start:]
+    assert len(tail) >= 20, f"only {len(tail)} reference characters observed"
+    expected = [ALL_ONES, ALL_ZEROS] * len(tail)
+    assert tail == expected[: len(tail)], \
+        "level-reference sequence broke: " + " ".join(f"{c:#05x}" for c in tail)

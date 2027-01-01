@@ -17,9 +17,9 @@ A DVI-mode transmitter only. Nothing here is HDMI-certified or HDMI-branded.
 | Data rate | `10 × f_pix` per data lane: 742.5 Mb/s baseline, 250 Mb/s at the bottom of the range. |
 | Unit interval `UI` | One data bit, `1 / (10 × f_pix)`: 1.3468 ns at baseline, 4.000 ns at 25 MHz. Every "UI" limit refers to this, on the clock lane too. |
 | Data lanes | Three. Channel 0 carries blue and (C0, C1) = (HSYNC, VSYNC); channel 1 green and (CTL0, CTL1); channel 2 red and (CTL2, CTL3). Bit 0 of each 10-bit character is sent first. |
-| Forwarded clock | One lane at `f_pix`, not `10 × f_pix`: it repeats the half-clock character below, 50 % duty, one period per 10 UI. |
-| Half-clock character | The 10-bit character `1111100000` (written bit 9 to bit 0, so five low bits are sent, then five high): 5 UI at each level. It is the forwarded clock's own pattern. Driven into a data lane's serializer input it is a **project stimulus** (E4, E5) for lane-to-lane alignment, not a DVI reference sequence, and it does not settle a level for as long as the level-reference sequence does. |
-| Level-reference sequence | The DVI reference stimulus for settled levels: alternating all-ones (`1111111111`) and all-zeros (`0000000000`) characters at the serializer's 10-bit input, giving 10 UI at each level (DVI 1.0 §§4.7.1, 4.7.4). Used by E2 measurement (a) on the three data lanes; the forwarded clock keeps its own pattern meanwhile. Neither character is in the encoder's output code set, so it is injected at the serializer input. |
+| Forwarded clock | One lane at `f_pix`, not `10 × f_pix`: it repeats the forwarded-clock character below, 50 % duty, one period per 10 UI. |
+| Forwarded-clock character | The 10-bit character `1111100000` (written bit 9 to bit 0, so five low bits are sent, then five high): 5 UI at each level. It is the forwarded clock's own pattern. Driven into a data lane's serializer input it is a **project stimulus** (E4, E5) for lane-to-lane alignment, not a DVI reference sequence, and it does not settle a level for as long as the level-reference sequence does. DVI 1.0 calls the *alternating* all-ones/all-zeros data stimulus its “half clock” pattern (§§4.7.1, 4.7.4), so this specification never uses “half-clock” for this five-low/five-high waveform. |
+| Level-reference sequence | The DVI reference stimulus for settled levels: alternating all-ones (`1111111111`) and all-zeros (`0000000000`) characters at the serializer's 10-bit input, giving 10 UI at each level (DVI 1.0 §§4.7.1, 4.7.4, which names it the “half clock” pattern). Used by E2 measurement (a) on the three data lanes; the forwarded clock keeps its own pattern meanwhile. Both characters **are** in the encoder's output code set: with `de` high after reset the pixel-byte vector `00 00 FE 00 FE …` (repeating `00`/`FE` after the doubled first byte) emits `100 3FF 000 3FF 000 …` on `tmds`, so the sequence can be driven end to end through the pixel interface. Injecting the two characters directly at the serializer's 10-bit input is a bench choice, not a necessity. |
 | Single-ended / differential | `V+`, `V−` are pad voltages. Differential `V_d = V+ − V−`; peak-to-peak differential is twice the single-ended swing. |
 | Termination | 50 Ω from each pad to `AVCC`, at the far end. DC coupled. No on-die source termination is assumed or required. |
 
@@ -82,10 +82,10 @@ A row passes only when every listed condition passes. "Sim" is ngspice via
 | R1 | Supplies and temperature | `VDD1V2` 1.2 V ± 10 %, `AVCC` 3.3 V ± 5 %, −40 to 125 °C; each row binds at the corners of §3.1 | §3.1 | sim and STA per row | — |
 | R2 | Data rate and forwarded clock | Data lanes at `10 × f_pix` for `f_pix` 25 to 74.25 MHz; clock lane at `f_pix` as in section 1, duty 45–55 % at the pads, fixed phase relative to character boundaries after reset (the phase is documented) | bench at 25, 25.175 and 74.25 MHz; duty: G135 at 25 and 74.25 MHz | bench bit-level capture; extracted sim for duty | 1.485 Gb/s, `f_pix` 148.5 MHz |
 | E1 | Differential swing and levels (**S**) | Single-ended low `AVCC − 600 mV` to `AVCC − 400 mV`; single-ended high within `AVCC ± 10 mV`; differential 800 to 1200 mVpp. Levels are the settled values (median of the central 20 % of the bit) on every bit following a run of at least 2 equal bits; the worst bit counts | G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | — |
-| E2 | 20–80 % rise and fall time (**S**) | `75 ps ≤ t_r, t_f ≤ 0.40 UI` (538 ps at 742.5 Mb/s) on `V_d`, data and clock lanes, in both measurements: (a) DVI reference: the level-reference sequence of section 1 on the three data lanes, with the forwarded clock as specified in section 1, 0 % and 100 % levels taken as the settled levels of that sequence (DVI 1.0 §§4.7.1, 4.7.4); (b) worst edge: PRBS on the data lanes, 20 % and 80 % of the settled levels of E1, every edge | `C_load` 1.5 pF; also the lower bound with `C_load` = 0. G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | upper bound `0.30 UI` |
+| E2 | 20–80 % rise and fall time (**S**) | `75 ps ≤ t_r, t_f ≤ 0.40 UI` (538 ps at 742.5 Mb/s) on `V_d`, data and clock lanes, in both measurements: (a) DVI reference: the level-reference sequence of section 1 on the three data lanes, with the forwarded clock as specified in section 1; each lane's 0 % and 100 % levels are the settled levels of **that lane's own** waveform — on a data lane the 10 UI plateaus of the level-reference sequence, on the clock lane the 5 UI plateaus of the forwarded-clock character — so no lane is graded against another lane's levels (DVI 1.0 §§4.7.1, 4.7.4); (b) worst edge: PRBS on the data lanes, 20 % and 80 % of the settled levels of E1, every edge | `C_load` 1.5 pF; also the lower bound with `C_load` = 0. G135 at 74.25 and 25 MHz; section 2.3 | extracted sim | upper bound `0.30 UI` |
 | E3 | Intra-pair skew (**S**) | `≤ 0.15 UI` and `≤ 200 ps` at 742.5 Mb/s (`≤ 0.15 UI` at lower rates): time between the 50 % crossings of `V+` and of `V−` for the same transition; worst edge | G135; section 2.3; extracted pair routing to the pads | extracted sim | `≤ 0.10 UI` |
-| E4 | Inter-pair skew, data lanes | `≤ 0.20 T_pix` (2.69 ns at baseline), worst over every two data lanes, either leg (`V+` or `V−`) of each, and both edge directions: the difference between the times the two single-ended pad signals cross 50 % of their own settled swing for the same nominal transition | all three data lanes driven with the aligned half-clock character of section 1 at the serializer's 10-bit input (a project stimulus, not the E2 level-reference sequence); probed at each of the six data pads; G135 at 74.25 and 25 MHz | extracted sim | — |
-| E5 | Clock-to-data phase | for each clock leg and data leg, the measured offset between their 50 % crossings differs from the documented nominal phase (R2) by `≤ 0.20 T_pix`; both edge directions | the E4 stimulus (the aligned half-clock character of section 1) with the clock lane running; G135 at 74.25 and 25 MHz | extracted sim | — |
+| E4 | Inter-pair skew, data lanes | `≤ 0.20 T_pix` (2.69 ns at baseline), worst over every two data lanes, either leg (`V+` or `V−`) of each, and both edge directions: the difference between the times the two single-ended pad signals cross 50 % of their own settled swing for the same nominal transition | all three data lanes driven with the aligned forwarded-clock character of section 1 at the serializer's 10-bit input (a project stimulus, not the E2 level-reference sequence); probed at each of the six data pads; G135 at 74.25 and 25 MHz | extracted sim | — |
+| E5 | Clock-to-data phase | for each clock leg and data leg, the measured offset between their 50 % crossings differs from the documented nominal phase (R2) by `≤ 0.20 T_pix`; both edge directions | the E4 stimulus (the aligned forwarded-clock character of section 1) with the clock lane running; G135 at 74.25 and 25 MHz | extracted sim | — |
 | D1 | Active-video coding and running disparity | Bit-exact with the DVI 1.0 TMDS encoder, against an independently written reference model: all 256 byte values from every reachable disparity state, and streams that drive disparity positive, negative and zero. Per-channel running disparity matches the model after every character | RTL and post-synthesis netlist | bench | — |
 | D2 | Blanking control symbols | With data enable low, the 10-bit character (written bit 9 to bit 0) for (C1, C0) is 00 → `1101010100`, 01 → `0010101011`, 10 → `0101010100`, 11 → `1010101011`; disparity resets to 0; the first active character after blanking matches the model. Channel mapping of section 1 | all four tokens on all three channels; reset and restart | bench, through the serializer | — |
 | D3 | Serialization | Every character appears on its lane LSB first, with no omitted, duplicated or slipped bit, with latency documented and equal on all lanes | bench at 25 and 74.25 MHz, including reset and restart | bench | — |
@@ -201,17 +201,24 @@ peak value, the case and the point where it occurred.
 
 `P = P_VDD1V2 + P_AVCC`, each the time average over at least 127 characters:
 
-- `P_VDD1V2`: `1.20 V ×` all current into the block's `VDD1V2` pins (encoders,
-  serializers, clock distribution inside the block, pre-drivers, bias).
-- `P_AVCC`: `3.30 V ×` all current drawn from the `AVCC` source: the four lanes'
-  currents through the external terminations, plus any `AVCC` supply pin of the
-  block (bias, cascode gate network).
+- `P_VDD1V2`: the mean `VDD1V2` pin voltage of the corner being reported `×` all
+  current into the block's `VDD1V2` pins (encoders, serializers, clock
+  distribution inside the block, pre-drivers, bias).
+- `P_AVCC`: the mean `AVCC` source voltage of the corner being reported `×` all
+  current drawn from the `AVCC` source: the four lanes' currents through the
+  external terminations, plus any `AVCC` supply pin of the block (bias, cascode
+  gate network).
+- Each rail is counted at **its own actual voltage at that corner**, never at the
+  nominal 1.20 V / 3.30 V: 40 mA drawn from `AVCC` at 3.465 V is 138.6 mW
+  delivered, not 132 mW. At NOM the two means are 1.20 V and 3.300 V by
+  definition (§2.1), so the P1 limit is unchanged; the G135 report required of
+  the implementation uses each corner's own rail voltages.
 - Excluded: PLL, pixel source, bandgap/reference generation outside the block
-  (current it sources *into* the block is counted at 3.30 V), IO ring not part
-  of the block.
+  (current it sources *into* the block is counted at that corner's `AVCC`
+  voltage), IO ring not part of the block.
 
-At the nominal 10 mA per lane, `P_AVCC` output current alone is
-`4 × 10 mA × 3.3 V = 132 mW`: 20 mW in the external terminations and 112 mW on
+At NOM, with the nominal 10 mA per lane, `P_AVCC` output current alone is
+`4 × 10 mA × 3.300 V = 132 mW`: 20 mW in the external terminations and 112 mW on
 die. The 160 mW limit therefore leaves 28 mW for the core and bias; this is a
 budget, not an estimate. Each contribution is counted once: the termination
 power is part of `P_AVCC`, not added to it. Evidence reports `P_VDD1V2`, `P_AVCC`, the external

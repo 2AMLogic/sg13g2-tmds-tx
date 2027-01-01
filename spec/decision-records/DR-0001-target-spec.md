@@ -80,8 +80,8 @@ integrators can see the draw at other corners. [Market review of `165423a`](http
   be held to 0.12 V.
 - **E4 split into E4 and E5** (EE F6). A legal character boundary may carry no
   data transition, and a differential crossing can hide one-leg delay. E4 now
-  compares single-ended data legs on an aligned half-clock stimulus; E5 keeps the
-  former clock-lane bound of 0.20 `T_pix` as a phase deviation.
+  compares single-ended data legs on an aligned forwarded-clock stimulus; E5
+  keeps the former clock-lane bound of 0.20 `T_pix` as a phase deviation.
 - **Macro allocations, not TP2 compliance** (EE F12, F13). TP2 eye, network and
   clock-jitter allocation (DVI Table 4-4, 0.25 UI) are
   [issue #7](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/7).
@@ -107,22 +107,51 @@ naming the half-clock character `1111100000` as the reference stimulus. That
 pattern holds each level for 5 UI; the reference sequence of DVI 1.0
 §§4.7.1 and 4.7.4 alternates all-ones and all-zeros characters and holds each
 level for 10 UI, which is the settling interval the 20–80 % edge is normalized
-against. The cited section did not support the named pattern.
+against. The cited section did not support the named pattern. E2 bounds
+`t_r`/`t_f` from both sides, so this correction is not a tightening: it changes
+the stimulus, and the longer settled level it brings can only move a measured
+edge toward the upper bound and away from the lower one.
 
 | # | Before | After | Why | Direction |
 |---|---|---|---|---|
-| 7 | E2 (a) reference stimulus: half-clock character `1111100000` on every lane, cited to DVI 1.0 §4.7.4 | E2 (a) reference stimulus: the level-reference sequence (alternating `1111111111` / `0000000000` at the serializer's 10-bit input, 10 UI per level) on the three data lanes, forwarded clock as specified, cited to DVI 1.0 §§4.7.1 and 4.7.4 | the cited section specifies the alternating sequence; 5 UI per level is a shorter settling interval than the reference measurement assumes | corrected, and the reference measurement is **tightened** (a longer settled level is a stricter normalization) |
+| 7 | E2 (a) reference stimulus: half-clock character `1111100000` on every lane, cited to DVI 1.0 §4.7.4 | E2 (a) reference stimulus: the level-reference sequence (alternating `1111111111` / `0000000000` at the serializer's 10-bit input, 10 UI per level) on the three data lanes, forwarded clock as specified, cited to DVI 1.0 §§4.7.1 and 4.7.4 | the cited section specifies the alternating sequence; 5 UI per level is a shorter settling interval than the reference measurement assumes | **stimulus correction, no universal direction**: the bound is untouched, and a longer settled level can only lengthen the measured `t_r`/`t_f`, which reduces margin to E2's upper bound while increasing it to the 75 ps lower bound |
 
 No numeric bound moved: E2 stays `75 ps ≤ t_r, t_f ≤ 0.40 UI` with the same
 conditions, stretch and evidence tier, and measurement (b) is untouched.
 
 Section 1 now names both stimuli, so correcting E2 does not silently change the
-skew and phase tests: the **half-clock character** stays the forwarded clock's
-own pattern and the aligned project stimulus for E4 and E5, and the
+skew and phase tests: the five-low/five-high character stays the forwarded
+clock's own pattern and the aligned project stimulus for E4 and E5, and the
 **level-reference sequence** is used only by E2 (a). E4 and E5 name it
-explicitly. Neither all-ones nor all-zeros is in the encoder's output code set,
-so the level-reference sequence is injected at the serializer's 10-bit input,
-as E4's stimulus already was.
+explicitly. Change 9 below renames that character the **forwarded-clock
+character**; “half-clock” appears above only as the wording this correction
+replaced.
+
+## Correction: reference levels, encoder reachability, power report (review of head `dabb89a`)
+
+Three corrections, none of which moves a numeric bound.
+
+| # | Before | After | Why | Direction |
+|---|---|---|---|---|
+| 8 | §1 and this record: “neither all-ones nor all-zeros is in the encoder's output code set”, so the level-reference sequence must be injected at the serializer's 10-bit input | both characters are reachable from the pixel interface; §1 records the vector `00 00 FE 00 FE …` → `100 3FF 000 3FF 000 …` and names direct serializer injection a bench choice | the claim was false against the pinned `rtl/tmds_encoder.v` (evidence below) | **correction of fact**; no bound, condition or evidence tier changes, and one more legitimate bench option is allowed |
+| 9 | E2 (a): “0 % and 100 % levels taken as the settled levels of that sequence”, applied to all four lanes | each lane's 0 %/100 % levels come from that lane's own waveform: data lanes from the level-reference sequence's 10 UI plateaus, the clock lane from its forwarded-clock-character 5 UI plateaus. §1 stops calling the five-low/five-high waveform “half-clock”, since DVI uses “half clock” for the alternating data stimulus | §1 sends the level-reference sequence on the data lanes only, so “that sequence” had no settled level on the clock lane. E1 admits a 1.2 Vpp data lane beside a 0.8 Vpp clock lane, whose 20–80 % thresholds differ (±360 mV vs ±240 mV); applying one lane's thresholds to the other's edge could change its verdict | **ambiguity removed**. The bound, conditions, stretch and evidence tier are unchanged; the clock lane now has exactly one defined pair of thresholds instead of none or two |
+| 10 | §5: `P_VDD1V2` = `1.20 V × I`, `P_AVCC` = `3.30 V × I` at every corner | each rail's mean actual voltage at the corner being reported `×` its current | fixed nominal multipliers under-report delivered power away from NOM: 40 mA from `AVCC` at 3.465 V is 138.6 mW delivered, reported as 132 mW. The G135 power report this record requires of the implementation is meant to show what the supply delivers | **reporting definition corrected**. P1 still grades `≤ 160 mW` at NOM only, where the means are 1.20 V and 3.300 V by definition, so the graded number is unchanged; off-NOM *reported* power rises with the rail |
+
+Evidence for change 8 — the pinned encoder at `rtl/SHA256SUMS`, driven in Icarus
+with `de` high after reset (four-clock pipeline latency):
+
+```
+drive=00  tmds=100
+drive=fe  tmds=3ff
+drive=00  tmds=000
+drive=fe  tmds=3ff
+drive=00  tmds=000
+```
+
+Both reference characters appear, and repeating `00`/`FE` sustains the sequence
+through the normal pixel interface, so an end-to-end bench can produce E2 (a)'s
+stimulus without reaching into the serializer. E4 and E5 keep the
+forwarded-clock character at the serializer input; that choice is unaffected.
 
 ## Product limitations (market review of head `a78a331`)
 
