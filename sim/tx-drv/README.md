@@ -41,6 +41,7 @@ averaged over 127 characters, the section 5 window.
 | `reference.py` | Independent check: recomputes levels (true median), edges and skew from a saved waveform |
 | `run.py` | `plan`, `nominal`, `submit`, `collect` through `klt sim` deck-list requests |
 | `record.py` | Writes the committed record from a collected run |
+| `device_probe.py` | One DC sweep of an HV and an LV NMOS at a chosen corner: the measurement behind the output-stage choice in `design/README.md` |
 | `records/` | Append-only records. A later record supersedes an earlier one by saying so; none is edited or deleted |
 
 ## Run it
@@ -58,7 +59,9 @@ Needs `klt` with a resolvable `ihp-sg13g2` PDK (models and the PSP103 OSDI
 libraries) and ngspice 47 or newer. `submit` sends every multi-unit request to
 the batch fleet with `--wait-for-capacity 600`; it never starts a grid of
 simulations on the submitting host. `submit --only <request> ...` re-sends
-chosen requests, and `collect` can be repeated as results arrive. A unit takes
+chosen requests, and `collect` can be repeated as results arrive.
+`run.py crosscheck <unit>` re-runs one grid unit on this host from the same
+deck, so a record can say whether the fleet and this host agree. A unit takes
 about 30 s of simulator time; the 127-character NOM unit takes about 10 min.
 
 `record.py` refuses to run when the design or bench has uncommitted changes or

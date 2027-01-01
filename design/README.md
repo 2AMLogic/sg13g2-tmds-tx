@@ -77,8 +77,9 @@ present.
 
 ## Why the output stage is cascoded, and why the steering pair is LV
 
-Two measurements on the pinned models decided it (single DC sweeps,
-W = 10 µm, `V_DS` = 1.0 V for HV and 0.6 V for LV):
+Two measurements on the PDK models decided it (single DC sweeps,
+W = 10 µm, `V_DS` = 1.0 V for HV and 0.6 V for LV; reproduce with
+`python3 sim/tx-drv/device_probe.py tt 27` and `... ss -40`):
 
 | Device | Corner | `I_D` at `V_GS` = 1.0 V | `I_D` at `V_GS` = 0.8 V |
 |---|---|---|---|
