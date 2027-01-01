@@ -8,6 +8,7 @@ import multiprocessing
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import contextmanager
 from functools import partial
@@ -91,13 +92,23 @@ WORKER = {"pdk": {"variant": bench.PDK_VARIANT, "install": {"version": "0.3.0"},
 MODEL_FILES = {"complete": True, "sha256": {
     **{f"{bench.MODELS}/{name}": digest for name, digest in run.MODEL_PINS.items()},
     f"{bench.OSDI}/psp103.osdi": "compiled on the host"}}
+DIRECT_MODELS = (f"{bench.MODELS}/cornerMOSlv.lib", f"{bench.OSDI}/psp103.osdi")
 
 
-def completed(work, point, request, text=None, attempt="001", job_id="job-a", **changes):
-    """A klt unit.json and request report with the same execution identities."""
+def other_models(name="cornerMOSlv.lib"):
+    return {"complete": True, "sha256": {**MODEL_FILES["sha256"], f"{bench.MODELS}/{name}": "0" * 64}}
+
+
+def completed(work, point, request, text=None, attempt="001", job_id="job-a", out=None,
+              files=MODEL_FILES, **changes):
+    """A klt unit.json and request report with the same execution identities.
+
+    `files` are the models a local run loaded. The fleet runner lists none.
+    Without `out`, publish the attempt and save its job as the request's own.
+    """
     backend = "batch" if request == run.grid_request(point) else "local"
     run.write_request(work, request, [point], backend)
-    unit = work / "out" / request / attempt / point.unit_id
+    unit = (out or work / "out" / request / attempt) / point.unit_id
     unit.mkdir(parents=True, exist_ok=True)
     name = f"{point.unit_id}.spice"
     (unit / "pads.raw").write_bytes(synthetic_raw(point, **changes))
@@ -107,18 +118,32 @@ def completed(work, point, request, text=None, attempt="001", job_id="job-a", **
     result = {"id": point.unit_id, "status": "pass", "exit_code": 0, "timed_out": False,
               "deck": name, "deck_sha256": key["deck_sha256"], "missing_outputs": [],
               "outputs": list(bench.OUTPUTS)}
-    evidence = {"record_version": 1, "key": key, "result": result,
-                "output_sha256": {f: run.sha256(unit / f) for f in bench.OUTPUTS}}
+    hashes = {f: run.sha256(unit / f) for f in bench.OUTPUTS}
+    evidence = {"record_version": 1, "key": key, "result": result, "output_sha256": hashes}
+    row = {**result, "output_sha256": hashes, "include_sha256": key["includes"],
+           "host_resolved_files": None}
+    environment = {}
+    if backend == "local":
+        row["host_resolved_files"] = files
+        evidence["result"] = row
+        if files:
+            key["host_resolved"] = [{"target": f, "sha256": files["sha256"][f]} for f in DIRECT_MODELS]
+    else:
+        evidence["worker_pdk"] = {"variant": bench.PDK_VARIANT, "stamp_sha256": run.PDK_STAMP_SHA256}
+        environment["remote"] = {"job_id": job_id, "worker_environment": WORKER}
+        if out is None:
+            run.set_job(work, request, job_id)
     (unit / "unit.json").write_text(json.dumps(evidence))
     report = unit.parent / "report.json"
     units = json.loads(report.read_text())["units"] if report.exists() else []
-    data = {"backend": backend, "units": units + [result], "environment": {}}
-    if backend == "local":
-        result["host_resolved_files"] = MODEL_FILES
-    else:
-        data["environment"]["remote"] = {"job_id": job_id, "worker_environment": WORKER}
-    report.write_text(json.dumps(data))
+    report.write_text(json.dumps({"backend": backend, "units": units + [row], "environment": environment}))
     return unit
+
+
+def edit(path, change):
+    data = json.loads(path.read_text())
+    change(data)
+    path.write_text(json.dumps(data))
 
 
 def collect_one(work, point, request):
@@ -466,7 +491,9 @@ class Execution(unittest.TestCase):
                     with self.subTest(request=request, path=path.name):
                         old = path.read_bytes()
                         path.write_bytes(b"stale")
-                        self.assertEqual(get()["status"], "error")
+                        # An unreadable fleet report names no job, so it answers no request.
+                        unread = path.name == "report.json" and not point.is_nom
+                        self.assertEqual(get()["status"], "missing" if unread else "error")
                         path.write_bytes(old)
                 report = unit.parent / "report.json"
                 data = json.loads(report.read_text())
@@ -783,29 +810,141 @@ class Execution(unittest.TestCase):
                     damage(data)
                     path.write_text(json.dumps(data))
                     chosen = run.attempts(work)
-                    row = run.collect_point(work, point, request, chosen[request])
-                    self.assertEqual(row["status"], "error")
+                    row = run.collect_point(work, point, request, chosen.get(request))
+                    named = case not in ("remote is a list", "environment is a list")
+                    self.assertEqual(row["status"], "error" if named else "missing")
                     self.assertNotIn("missed", row)
                     record.fleet_summary(chosen, [request])
-            data = json.loads(good)
-            worker(data)["pdk_stamp_comparison"] = {"status": "not_comparable", "reason": "scheme_differs"}
-            data["units"][0]["host_resolved_files"] = MODEL_FILES
-            path.write_text(json.dumps(data))
+            path.write_text(good)
+            edit(path, lambda d: worker(d).update(
+                pdk_stamp_comparison={"status": "not_comparable", "reason": "scheme_differs"}))
             self.assertEqual(collect_one(work, point, request)["status"], "ok")
+            # A newer runner lists its files in both records. They must be the pinned ones.
+            completion = path.parent / point.unit_id / "unit.json"
+            for files, status in ((MODEL_FILES, "ok"), (other_models(), "error"),
+                                  ({**MODEL_FILES, "complete": False}, "error")):
+                with self.subTest(files=files):
+                    edit(path, lambda d, f=files: d["units"][0].update(host_resolved_files=f))
+                    edit(completion, lambda d, f=files: d["result"].update(host_resolved_files=f))
+                    self.assertEqual(collect_one(work, point, request)["status"], status)
 
     def test_local_runs_need_the_hashes_of_the_pinned_models(self):
         point = bench.nominal()
         request = f"nom_{point.unit_id}"
+        cases = [(MODEL_FILES, "ok"), (None, "error"), ({**MODEL_FILES, "complete": False}, "error")]
+        cases += [(other_models(name), "error") for name in ("cornerMOSlv.lib", "sg13g2_moslv_parm.lib")]
+        for files, status in cases:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                completed(work, point, request, files=files)
+                self.assertEqual(collect_one(work, point, request)["status"], status)
+
+    def test_a_report_from_another_run_of_the_same_deck_is_never_graded(self):
+        for point in (bench.nominal(), run.grid_points()[0]):
+            request = f"nom_{point.unit_id}" if point.is_nom else run.grid_request(point)
+            with self.subTest(request=request), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                good = completed(work, point, request, skew=66e-12).parent / "report.json"
+                swapped = completed(work, point, request, attempt="002", skew=84e-12,
+                                    files=other_models()).parent / "report.json"
+                swapped.write_bytes(good.read_bytes())
+                chosen = run.attempts(work)[request]
+                self.assertEqual(chosen.path.name, "002")
+                row = run.collect_point(work, point, request, chosen)
+                self.assertEqual(row["status"], "error")
+                self.assertNotIn("e3_skew_max_s", row)
+                self.assertIn("different executions", row["note"])
+
+    def test_conflicting_evidence_between_report_and_completion_is_refused(self):
+        def key(d):
+            d["key"]["host_resolved"][0]["sha256"] = "0" * 64
+
+        def result(d):
+            d["result"]["host_resolved_files"] = other_models("sg13g2_moslv_parm.lib")
+
+        def late_key(d):    # a fleet key that names a file the report does not list
+            d["key"]["host_resolved"] = [{"target": DIRECT_MODELS[0], "sha256": "0" * 64}]
+
+        row = "report.json"
+        local = {
+            "key models": ("unit.json", key),
+            "result models": ("unit.json", result),
+            "row models": (row, lambda d: d["units"][0].update(host_resolved_files=other_models())),
+            "row outputs": (row, lambda d: d["units"][0]["output_sha256"].update({"pads.raw": "0" * 64})),
+            "no row outputs": (row, lambda d: d["units"][0].update(output_sha256=None)),
+            "row netlist": (row, lambda d: d["units"][0].update(include_sha256={bench.DUT_NETLIST: "0"})),
+        }
+        fleet = {
+            "worker stamp": ("unit.json", lambda d: d["worker_pdk"].update(stamp_sha256="0" * 64)),
+            "no worker stamp": ("unit.json", lambda d: d.pop("worker_pdk")),
+            "fleet key models": ("unit.json", late_key),
+            "fleet result models": ("unit.json", result),
+            "fleet row outputs": local["row outputs"],
+        }
+        for point, cases in ((bench.nominal(), local), (run.grid_points()[0], fleet)):
+            request = f"nom_{point.unit_id}" if point.is_nom else run.grid_request(point)
+            for case, (name, change) in cases.items():
+                with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp)
+                    unit = completed(work, point, request)
+                    self.assertEqual(collect_one(work, point, request)["status"], "ok")
+                    edit((unit.parent if name == row else unit) / name, change)
+                    self.assertEqual(collect_one(work, point, request)["status"], "error")
+
+    def test_a_late_download_never_replaces_the_result_of_a_newer_job(self):
+        """Job A's download stalls. Job B relaunches the request, misses E2 and lands first."""
+        point = next(p for p in run.grid_points() if not p.c_load)
+        request = run.grid_request(point)
+        edges = {"job-a": 90e-12 / 0.6, "job-b": 60e-12 / 0.6}
+        stalled, release = threading.Event(), threading.Event()
+
+        def klt(argv, **_):
+            if "--submit-only" in argv:
+                return SimpleNamespace(returncode=0, stdout='{"status": "submitted", "job_id": "job-b"}')
+            job = argv[argv.index("--attach") + 1]
+            if job == "job-a":
+                stalled.set()
+                self.assertTrue(release.wait(10))
+            completed(work, point, request, job_id=job, out=Path(argv[argv.index("-o") + 1]), edge=edges[job])
+            return SimpleNamespace(returncode=0)
+
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            path = completed(work, point, request).parent / "report.json"
-            self.assertEqual(collect_one(work, point, request)["status"], "ok")
-            for files in (None, {"complete": True, "sha256": {}}, {**MODEL_FILES, "complete": False}):
-                with self.subTest(files=files):
-                    data = json.loads(path.read_text())
-                    data["units"][0]["host_resolved_files"] = files
-                    path.write_text(json.dumps(data))
-                    self.assertEqual(collect_one(work, point, request)["status"], "error")
+            when = dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+
+            def record_now():
+                nonlocal when
+                when += dt.timedelta(seconds=1)
+                md = record.write_record(work, when, work / "records")
+                row, = record.load_csv(md.with_suffix("") / "points.csv")
+                grid = json.loads((md.with_suffix("") / "fleet.json").read_text())["grid"]
+                return row, grid.get(request, {}).get("job_id")
+
+            args = SimpleNamespace(work=work, only=None, jobs=None, max_in_flight=1)
+            with patch.object(run, "grid_points", return_value=[point]), \
+                    patch.object(run, "nominal_points", return_value=[]), \
+                    patch.object(record, "git", side_effect=lambda cmd, *_: "a" * 40 if cmd == "rev-parse" else ""), \
+                    patch.object(run.subprocess, "run", side_effect=klt):
+                run.cmd_plan(args)
+                run.set_job(work, request, "job-a")
+                late = threading.Thread(target=run.cmd_fetch, args=(args,))
+                late.start()
+                try:
+                    self.assertTrue(stalled.wait(10))
+                    self.assertEqual(run.cmd_submit(SimpleNamespace(work=work, only=[request], max_in_flight=1)), 0)
+                    self.assertEqual(run.cmd_fetch(args), 0)
+                finally:
+                    release.set()
+                    late.join(10)
+                names = [run.read_attempt(work / "out" / request / n).job_id for n in ("001", "002")]
+                self.assertEqual(names, ["job-b", "job-a"])
+                row, job = record_now()
+                self.assertEqual((row["status"], row["attempt"], job), ("ok", "001", "job-b"))
+                self.assertEqual(row["missed"], "E2a_min E2b_min")
+                # Relaunched again: nothing on disk answers the saved job until it returns.
+                run.set_job(work, request, "job-c")
+                row, job = record_now()
+                self.assertEqual((row["status"], job), ("missing", None))
 
     def test_record_refuses_uncommitted_model_pins(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -912,6 +1051,19 @@ class Record(unittest.TestCase):
         breakdown = "\n".join(record.missed_breakdown(rows))
         self.assertIn("**E1_low missed** at 74.25 MHz, 1.5 pF: 1 units", breakdown)
         self.assertIn("**E1_diff missed**", breakdown)
+
+    def test_margin_table_has_every_section_2_3_bound_and_its_limiting_unit(self):
+        points, rows = self.rows()
+        bounds = record.section_2_3_bounds()
+        self.assertEqual({r: sum(b[0].startswith(r) for b in bounds) for r in ("E1", "E2", "E3")},
+                         {"E1": 12, "E2": 24, "E3": 3})
+        table = record.margin_table(rows)[2:]
+        self.assertEqual(len(table), 39)
+        low = next(line for line in table if "E1 low" in line and "≥ 400 mV" in line and "| 74.25 |" in line)
+        self.assertIn(f"| 300.00 mV | -100.00 mV | `{points[1].unit_id}` | 2 of 135 |", low)
+        high = next(line for line in table if "E1 low" in line and "≤ 600 mV" in line and "| 74.25 |" in line)
+        self.assertIn(f"| 500.00 mV | 100.00 mV | `{points[0].unit_id}` | 2 of 135 |", high)
+        self.assertTrue(all("no result | — | —" in line for line in table if "| 25 |" in line))
 
     def test_bounds_with_no_returned_unit_say_so(self):
         _, rows = self.rows()

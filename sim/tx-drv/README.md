@@ -106,7 +106,8 @@ submitting host. Fleet jobs need a client with the same major and minor
 version as the fleet runner, which was 0.10.9 for the last complete sweep.
 The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
 0.9.x. The runner refuses it with exit 87 before simulating, so do not use
-it here. Local runs need a client whose reports list `host_resolved_files`.
+it here. Use a client whose reports list `output_sha256` for each unit and, for
+local runs, `host_resolved_files`.
 
 `plan` requires an empty directory. To keep multiple runs, pass
 `--work <directory>` before each `run.py` subcommand and to `record.py`.
@@ -132,8 +133,10 @@ same requests.
 
 Every execution is published as a new directory `out/<request>/<number>/`
 that is never changed afterwards, including failed ones. `collect` and
-`record.py` choose the newest attempt of each request once, then take every
-row and all job metadata from that choice.
+`record.py` read `jobs.json` once and answer each grid request only with a
+download of the job saved there, whichever download finished last. A request
+whose saved job has not been downloaded counts as `missing`. Local requests
+use their newest run. Every row and all job metadata come from that one choice.
 
 `run.py crosscheck <unit>` runs one grid deck locally for comparison. For
 example, the loaded sf corner checked in review can be reproduced with
@@ -155,6 +158,11 @@ current revision. The reducer reads only the two declared outputs,
 `pads.raw` and `scalars.txt`, after checking their SHA-256 hashes against
 the completion record. Console logs and scratch CSVs supply no measurements.
 
+`report.json` and `unit.json` must also describe the same execution. They must
+agree on the output and netlist hashes, on the model files or worker PDK stamp,
+and on every other field both carry. A report from another run of the same deck
+is an error, even if its models are the pinned ones.
+
 The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
 `record.py` requires the model pins, bench code and design to match HEAD.
 A fleet result needs the worker's own PDK stamp to be the one for that
@@ -167,7 +175,8 @@ no pin covers them.
 Missing, duplicate or nonfinite scalar values, incomplete traces, missing
 edges, extra crossings up to the end of the last PRBS bit, malformed
 metadata and failed identity checks produce an `error` row.
-A unit with no result or artifacts is `missing`. Neither status earns a grade.
+A unit with no result or artifacts is `missing`, as is a fleet unit whose
+report does not name the saved job. Neither status earns a grade.
 The record keeps one row per planned grid unit even when a request fails.
 
 ## How a bound is graded

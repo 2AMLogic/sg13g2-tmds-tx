@@ -280,9 +280,7 @@ def cmd_fetch(args) -> int:
             save_jobs(args.work, jobs)
     # Download the selected snapshot without holding up new submissions.
     if names is None:
-        published = attempts(args.work)
-        names = [name for name, job_id in sorted(jobs.items())
-                 if name not in published or published[name].job_id != job_id]
+        names = sorted(jobs.keys() - attempts(args.work, jobs).keys())
     if not names:
         print("no launched job left to fetch")
         return 0
@@ -316,22 +314,34 @@ def mapping(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def attempts(work: Path) -> dict[str, Attempt]:
-    """The newest published attempt of every request.
+def read_attempt(path: Path) -> Attempt:
+    try:
+        report = json.loads((path / "report.json").read_bytes())
+    except (OSError, ValueError):
+        report = {}
+    return Attempt(path, mapping(report))
 
-    Resolve this once per table or record. A retry publishes a new directory,
-    so it cannot change the rows or job metadata of a selection already made.
+
+def attempts(work: Path, jobs: dict[str, str] | None = None) -> dict[str, Attempt]:
+    """The attempt that answers each request.
+
+    A grid request is answered only by the job saved for it, so a late download
+    of a replaced job never counts, whatever its number. Until the saved job has
+    been downloaded the request has no attempt. A local request is answered by
+    its newest run.
+
+    Resolve this once per table or record. Later launches and downloads cannot
+    change the rows or job metadata of a selection already made.
     """
+    jobs = load_jobs(work) if jobs is None else jobs
+    grid = {grid_request(p) for p in grid_points()}
     chosen = {}
     for parent in sorted((work / "out").glob("*")):
-        path = max(parent.iterdir(), key=lambda p: int(p.name), default=None)
-        if path is None:
-            continue        # its first attempt is still being published
-        try:
-            report = json.loads((path / "report.json").read_bytes())
-        except (OSError, ValueError):
-            report = {}
-        chosen[parent.name] = Attempt(path, mapping(report))
+        found = [read_attempt(p) for p in sorted(parent.iterdir(), key=lambda p: int(p.name))]
+        if parent.name in grid:
+            found = [a for a in found if parent.name in jobs and a.job_id == jobs[parent.name]]
+        if found:
+            chosen[parent.name] = found[-1]
     return chosen
 
 
@@ -339,7 +349,7 @@ class MissingUnit(reduce.RunError):
     """Neither unit artifacts nor an execution result were returned."""
 
 
-def verify_models(report: dict, unit: dict, backend: str) -> None:
+def verify_models(report: dict, unit: dict, completion: dict, backend: str) -> None:
     """Require the executed models to be the PDK release the spec pins.
 
     A fleet worker stamps its PDK install. A local report has no stamp, so the
@@ -350,6 +360,9 @@ def verify_models(report: dict, unit: dict, backend: str) -> None:
     Per-file hashes that are
     present must match on either backend. The OSDI files are compiled after
     installation, so the release does not pin them.
+
+    The report and the unit's completion record each carry model evidence. They
+    must agree, or the report may describe another execution of the same deck.
     """
     if backend == "batch":
         worker = report["environment"]["remote"]["worker_environment"]
@@ -361,13 +374,25 @@ def verify_models(report: dict, unit: dict, backend: str) -> None:
                 or verdict not in ("match", "not_comparable")):
             raise reduce.RunError(
                 f"worker models are not {bench.PDK_VARIANT} {PDK_VERSION}: {found}, {verdict}")
+        stamp = completion["worker_pdk"]
+        if any(stamp[field] != pdk[field] for field in ("variant", "stamp_sha256")):
+            raise reduce.RunError("report and completion record name different worker models")
     files = unit.get("host_resolved_files")
-    if files is None and backend == "batch":
-        return      # the runner predates per-file hashes
-    prefix = f"{bench.MODELS}/"
-    libraries = {name.removeprefix(prefix): digest for name, digest in files["sha256"].items()
-                 if not name.endswith(".osdi")}
-    if files["complete"] is not True or libraries != MODEL_PINS:
+    # The completion key hashes the files the deck names directly, before the run.
+    named = {item["target"]: item["sha256"] for item in completion["key"].get("host_resolved", [])}
+    if (completion["result"].get("host_resolved_files") != files
+            or files is not None and not named.items() <= files["sha256"].items()):
+        raise reduce.RunError("report and completion record list different model files")
+
+    def libraries(hashes):
+        return {name.removeprefix(f"{bench.MODELS}/"): digest for name, digest in hashes.items()
+                if not name.endswith(".osdi")}
+
+    if files is None and backend == "batch":    # the runner predates per-file hashes
+        pinned = libraries(named).items() <= MODEL_PINS.items()
+    else:
+        pinned = files["complete"] is True and libraries(files["sha256"]) == MODEL_PINS
+    if not pinned:
         raise reduce.RunError(f"executed model files are not {bench.PDK_VARIANT} {PDK_VERSION}")
 
 
@@ -398,13 +423,17 @@ def verified_outputs(work: Path, point: bench.Point, request: str,
     if (key["includes"] != {bench.DUT_NETLIST: netlist}
             or sha256(work / "decks" / bench.DUT_NETLIST) != netlist):
         raise reduce.RunError("executed or planned netlist differs from this revision")
-    for entry in (result, matches[0]):
+    row = matches[0]
+    for entry in (result, row):
         if (entry["id"] != point.unit_id or entry["status"] != "pass"
                 or entry["exit_code"] != 0 or entry["timed_out"] is not False
                 or entry["missing_outputs"] != [] or entry["deck"] != name
                 or entry["deck_sha256"] != digest or sorted(entry["outputs"]) != list(bench.OUTPUTS)):
             raise reduce.RunError("klt unit failed, timed out or disagrees with execution record")
-    verify_models(report, matches[0], backend)
+    if (row["output_sha256"] != completion["output_sha256"] or row["include_sha256"] != key["includes"]
+            or any(row[field] != result[field] for field in row.keys() & result.keys())):
+        raise reduce.RunError("report and completion record describe different executions")
+    verify_models(report, row, completion, backend)
     outputs = {name: (unit / name).read_bytes() for name in bench.OUTPUTS}
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
     if sorted(key["outputs"]) != list(bench.OUTPUTS) or hashes != completion["output_sha256"]:

@@ -134,6 +134,52 @@ def bound_rows(rows: list[dict], rate: float) -> list[str]:
     return lines
 
 
+def section_2_3_bounds() -> list[tuple]:
+    """The 39 bounds of spec section 2.3: label, rate, loaded, column, sign, limit, scale, unit.
+
+    Sign is +1 for a lower limit and -1 for an upper one, so the margin is
+    `sign * (value - limit)` and a negative margin is a miss.
+    """
+    bounds = []
+    for rate in bench.RATES_MHZ:
+        ui = 1.0 / (rate * 1e7)
+        for name, stem, key in (("E1 low, `AVCC − V_low`", "e1_low_drop", "e1_low_drop_v"),
+                                ("E1 high, `V_high − AVCC`", "e1_high_err", "e1_high_err_v"),
+                                ("E1 differential", "e1_diff_pp", "e1_diff_pp_v")):
+            for end, sign, limit in (("min", 1, T[key][0]), ("max", -1, T[key][1])):
+                bounds.append((name, rate, True, f"{stem}_{end}_v", sign, limit, 1e3, "mV"))
+        for group in "ab":
+            for edge in ("tr", "tf"):
+                name, column = f"E2({group}) `t_{edge[1]}`", f"e2{group}_{edge}"
+                bounds += [(name, rate, True, f"{column}_max_s", -1, T["e2_max_ui"] * ui, 1e12, "ps"),
+                           (name, rate, True, f"{column}_min_s", 1, T["e2_min_s"], 1e12, "ps"),
+                           (name, rate, False, f"{column}_min_s", 1, T["e2_min_s"], 1e12, "ps")]
+        bounds.append(("E3 skew (UI limit)", rate, True, "e3_skew_max_s", -1, T["e3_max_ui"] * ui, 1e12, "ps"))
+        if rate == 74.25:
+            bounds.append(("E3 skew (200 ps limit)", rate, True, "e3_skew_max_s", -1, T["e3_max_s_74"], 1e12, "ps"))
+    return bounds
+
+
+def margin_table(rows: list[dict]) -> list[str]:
+    """The returned unit with the smallest margin for each section 2.3 bound."""
+    lines = ["| Bound | Rate (MHz) | C_load | Limit | Worst value | Margin | Limiting unit | Returned |",
+             "|---|---|---|---|---|---|---|---|"]
+    for name, rate, loaded, column, sign, limit, scale, unit in section_2_3_bounds():
+        members = select(rows, rate, loaded)
+        good = ok_rows(members)
+        head = (f"| {name} | {rate:g} | {'1.5 pF' if loaded else '0'} | "
+                f"{'≥' if sign > 0 else '≤'} {limit * scale:.5g} {unit} | ")
+        tail = f"{len(good)} of {len(members)} |"
+        if not good:
+            lines.append(f"{head}no result | — | — | {tail}")
+            continue
+        worst = min(good, key=lambda row: sign * (value(row, column) - limit))
+        seen = value(worst, column)
+        lines.append(f"{head}{seen * scale:.2f} {unit} | {sign * (seen - limit) * scale:.2f} {unit} | "
+                     f"`{worst['unit']}` | {tail}")
+    return lines
+
+
 def missed_breakdown(rows: list[dict]) -> list[str]:
     """Every (bound, rate, load) with a missed or marginal unit, by corner."""
     lines = []
@@ -431,7 +477,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
                f"during submission (`batch_no_capacity`); `klt sim --wait-for-capacity 600` "
                f"waited and retried. First refusal: `{refusal_text}`."), ""]
     md += [("Every graded row requires a passing klt unit and matching report, deck, "
-           "included netlist and hashes for both measured outputs. Failed checks are errors."), ""]
+           "included netlist and hashes for both measured outputs. The report and the unit’s own "
+           "completion record must agree on outputs and models. A request is answered only by the "
+           "job saved for it. Failed checks are errors."), ""]
 
     md += ["## Proposed section 3 targets", "",
            ("Each figure covers all four lanes. The zero-load runs grade only the E2 lower bound. "
@@ -446,7 +494,16 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
                    *bound_rows(rows, rate), ""]
         md += ["### Missed and marginal bounds", "",
                (f"{any_missed} verified fleet units miss at least one bound and {any_marginal} more "
-               "are marginal on at least one."), "", *missed_breakdown(rows), ""]
+               "are marginal on at least one."), "", *missed_breakdown(rows), "",
+               "### Section 2.3 margins", "",
+               ("For each of the 39 statistical bounds, this is the verified fleet unit with the "
+               "smallest margin over both bias and both duty extremes. A negative margin is a miss. "
+               + ("" if n["ok"] == total else
+                  "**Coverage is incomplete, so a limiting unit is provisional wherever fewer units "
+                  "returned than were planned.** ")
+               + f"The maximum solver step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. Repeat the "
+               "limiting edges with a smaller step before selecting Monte Carlo corners."), "",
+               *margin_table(rows), ""]
     else:
         md += ["No verified fleet result. No G135 bound can be assessed.", ""]
 
