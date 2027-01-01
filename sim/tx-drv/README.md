@@ -53,6 +53,7 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 | Record | What ran | Outcome |
 |---|---|---|
+| [20270101-155423-2a5908f](records/20270101-155423-2a5908f.md) | Both clock duties at one ff point, two rates, UI/32, 5 ps and 4 ps | All 12 local checks met the E2 minimum. Different duties gave the shortest reference and PRBS falls at UI/32 at both rates. No additional fleet coverage. |
 | [20270101-151224-0c5c44d](records/20270101-151224-0c5c44d.md) | Five NOM runs and 15 local corner checks with controlled startup | 19 verified runs, no missed or marginal bounds. The 25 MHz run at 2 ps failed to converge. A pad reached 3.46723 V at 3.465 V AVCC. No fleet results were available. |
 | [20270101-135605-2bcaf66](records/20270101-135605-2bcaf66.md) | Local zero-load solver checks at 25 and 74.25 MHz | At a 5 ps step the fastest edges measured 80.36 and 79.60 ps respectively. The 25 MHz check at 2 ps failed to converge. This supplement adds no fleet coverage. |
 | [20270101-100345-6eb99ba](records/20270101-100345-6eb99ba.md) | Five NOM runs and a separate ten-period sf corner check | All six local runs met the measured bounds. Fleet uploads failed before launch, leaving all 2160 grid results missing and section 2.3 margins unknown. |
@@ -130,8 +131,8 @@ Use ngspice 47 or newer. Set `PDK_ROOT` to the parent of the
 with its models and PSP103 OSDI libraries.
 
 **klt client.** This bench was last run with `klt`
-0.10.19.dev65+gd324d0830b80 (klayout-tools commit `d324d0830b80`) on the
-submitting host. Fleet jobs need a client with the same major and minor
+0.10.19.dev110+gbb421b65645b (klayout-tools commit `bb421b65645b`) for
+the local duty checks. Fleet jobs need a client with the same major and minor
 version as the fleet runner, which was 0.10.9 for the 17 saved jobs.
 The [revision used for D1](../../flow/README.md#d1-encoder-synthesis) is
 0.9.x. The runner refuses it with exit 87 before simulating, so do not use

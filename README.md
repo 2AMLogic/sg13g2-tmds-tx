@@ -35,9 +35,11 @@ The pinned GF180 channel RTL runs in cocotb with Icarus at the 720p60
 cadence. An ngspice fixture exercises SG13G2 HV switching with external
 50 Ω terminations. The four-lane schematic models the final serializer
 stage, pre-driver, open-drain output stage and bias. With terminations,
-these blocks drew 135.835 mW at NOM. [Local checks with controlled ngspice startup](sim/tx-drv/records/20270101-151224-0c5c44d.md)
-at a 5 ps maximum step left zero-load margins of 5.36 ps at 25 MHz and
-4.60 ps at 74.25 MHz above the proposed 75 ps minimum. The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
+these blocks drew [135.835 mW at NOM](sim/tx-drv/records/20270101-151224-0c5c44d.md).
+[Zero-load checks at both clock duties](sim/tx-drv/records/20270101-155423-2a5908f.md)
+at one ff point gave minimum margins of 5.37 ps at 25 MHz and 4.55 ps at
+74.25 MHz above the proposed 75 ps limit with a 4 ps solver step.
+The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
 has job IDs for 17 of 48 requests. Its limiting corners and grid power remain
 unknown. Mismatch, safe-operating-area cases, layout and physical timing
 verification are pending. The schematic results ratify no spec row.
