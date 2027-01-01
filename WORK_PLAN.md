@@ -7,7 +7,13 @@ The body below is a snapshot of GitHub label state as of the last merged docs-ma
 <!-- Maintained automatically by the Guide triage agent. Manual edits are fine but may be overwritten. -->
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T15:59:44Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T16:11:37Z (snapshot; compare against live labels)_
+## Operator Attention: Merge-Risk-Hold Pileup
+
+Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
+
+_None._
+
 ## Very Important
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
@@ -18,7 +24,7 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#3**: Characterize the 4-lane 10:1 serializer-to-CML pre-driver and open-drain driver across 45 corners *(held)*
+- **#3**: Characterize the 4-lane serializer-to-CML pre-driver and open-drain driver over G135 (VDD1V2 and AVCC)
 
 ## Ready
 
@@ -34,7 +40,9 @@ _None._
 
 ## In Progress
 
-_None._
+Issues currently being built (`loom:building`).
+
+- **#3**: Characterize the 4-lane serializer-to-CML pre-driver and open-drain driver over G135 (VDD1V2 and AVCC)
 
 ## PRs Awaiting Review
 
@@ -52,12 +60,16 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#3**: Characterize the 4-lane 10:1 serializer-to-CML pre-driver and open-drain driver across 45 corners *(curated)* *(held)*
+- **#3**: Characterize the 4-lane serializer-to-CML pre-driver and open-drain driver over G135 (VDD1V2 and AVCC) *(curated)*
 - **#7**: Integration record: TP2 eye, pad-to-connector network and TMDS clock jitter budget *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
-- **#9**: Remove the redundant corner-selection wrapper from the simulation CLI *(hermit)*
+- **#15**: Reuse one PVT point identity for coverage and reconciliation *(hermit)*
+- **#18**: Skip unused Git provenance queries on disposable simulation runs *(hermit)*
+- **#19**: Derive sensitivity groups and diagnostic labels from one axis mapping *(hermit)*
+- **#23**: Reuse encoder samples instead of replaying the level-reference stream *(hermit)*
+- **#24**: Remove redundant sample copies and corner ID formatting in summarize() *(hermit)*
 
 ## Epics
 
@@ -71,11 +83,11 @@ _None._
 | Very important | 0 |
 | Important | 1 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 0 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 1 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 2 |
-| Architect / Hermit proposals | 1 |
+| Architect / Hermit proposals | 5 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
