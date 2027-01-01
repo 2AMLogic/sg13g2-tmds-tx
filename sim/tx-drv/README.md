@@ -53,6 +53,7 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 | Record | What ran | Outcome |
 |---|---|---|
+| [20270101-135605-2bcaf66](records/20270101-135605-2bcaf66.md) | Local zero-load solver checks at 25 and 74.25 MHz | At a 5 ps step the fastest edges measured 80.36 and 79.60 ps respectively. The 25 MHz check at 2 ps failed to converge. This supplement adds no fleet coverage. |
 | [20270101-100345-6eb99ba](records/20270101-100345-6eb99ba.md) | Five NOM runs and a separate ten-period sf corner check | All six local runs met the measured bounds. Fleet uploads failed before launch, leaving all 2160 grid results missing and section 2.3 margins unknown. |
 | [20270101-093126-b159b52](records/20270101-093126-b159b52.md) | All 2160 grid units on the batch fleet, plus the five NOM units | **Superseded.** The original measurement mixed stimulus intervals, used window means and reported short grid power averages. Do not use these margins for section 2.3 selection. |
 
