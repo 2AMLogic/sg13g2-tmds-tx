@@ -53,6 +53,7 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 | Record | What ran | Outcome |
 |---|---|---|
+| [20270101-162826-fb87095](records/20270101-162826-fb87095.md) | The 17 saved fleet jobs, 999 of 2160 grid units | **Partial.** All 999 units verified with no missed or marginal bound. The 540 zero-load units at 25 MHz are complete. The other margins and the grid power range are provisional. |
 | [20270101-155423-2a5908f](records/20270101-155423-2a5908f.md) | Both clock duties at one ff point, two rates, UI/32, 5 ps and 4 ps | All 12 local checks met the E2 minimum. Different duties gave the shortest reference and PRBS falls at UI/32 at both rates. No additional fleet coverage. |
 | [20270101-151224-0c5c44d](records/20270101-151224-0c5c44d.md) | Five NOM runs and 15 local corner checks with controlled startup | 19 verified runs, no missed or marginal bounds. The 25 MHz run at 2 ps failed to converge. A pad reached 3.46723 V at 3.465 V AVCC. No fleet results were available. |
 | [20270101-135605-2bcaf66](records/20270101-135605-2bcaf66.md) | Local zero-load solver checks at 25 and 74.25 MHz | At a 5 ps step the fastest edges measured 80.36 and 79.60 ps respectively. The 25 MHz check at 2 ps failed to converge. This supplement adds no fleet coverage. |
@@ -63,7 +64,8 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 The [17 saved job IDs](g135-20270101.jobs.json) cover 999 planned units.
 The other 31 requests cover 1161 units, including
-756 with 1.5 pF loads. No corrected grid results have been recorded yet.
+756 with 1.5 pF loads. The [partial record](records/20270101-162826-fb87095.md) holds the
+verified results of the 17 saved jobs.
 Use a host runtime with the batch submission profile. A session container
 without that profile can validate the plan offline, but cannot fetch or
 submit jobs. Before starting the download, check the configured route
@@ -102,7 +104,10 @@ and `fetch` after download failures. Plain `fetch` can run in a second
 terminal while `submit` waits for capacity. Repeat it after the last launch.
 `collect` and `record.py` each remeasure every returned waveform. One loaded
 unit takes about 0.4 s of CPU time, and several times that on a busy host.
-Both accept `--workers 2`.
+Both accept `--workers 2`. On a host limited to one CPU, downloading
+17 jobs took 4 minutes and measuring their 999 units took another 3.
+Two workers do not help there. Do not run local simulations during
+`collect` or `record.py` under such a limit.
 
 Investigate any missing or unusable rows. At each rate, `collect` lists
 the units that limit the four zero-load bounds (rise and fall in each
@@ -111,7 +116,7 @@ each rate, then [repeat every listed unit at finer steps](#check-the-solver-step
 The list is provisional while any zero-load result at that rate is missing
 or unusable.
 Append the complete sweep with
-`python3 sim/tx-drv/record.py --workers 2 --supersedes 20270101-100345-6eb99ba`.
+`python3 sim/tx-drv/record.py --workers 2 --supersedes 20270101-162826-fb87095`.
 Include any missed or marginal bounds.
 
 ## Run it

@@ -40,8 +40,9 @@ these blocks drew [135.835 mW at NOM](sim/tx-drv/records/20270101-151224-0c5c44d
 at one ff point gave minimum margins of 5.37 ps at 25 MHz and 4.55 ps at
 74.25 MHz above the proposed 75 ps limit with a 4 ps solver step.
 The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
-has job IDs for 17 of 48 requests. Its limiting corners and grid power remain
-unknown. Mismatch, safe-operating-area cases, layout and physical timing
+has [verified 999 of 2,160 units](sim/tx-drv/records/20270101-162826-fb87095.md), none with a
+missed or marginal bound. Only the 25 MHz zero-load set is complete. The
+other limiting corners and grid power are provisional. Mismatch, safe-operating-area cases, layout and physical timing
 verification are pending. The schematic results ratify no spec row.
 [Digital regression](verification/README.md)
 · [HV transient and corner selftest](sim/README.md)
