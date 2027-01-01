@@ -33,11 +33,11 @@ Design stage: spec
 
 The pinned GF180 channel RTL runs in cocotb with Icarus at the 720p60
 cadence. An ngspice fixture exercises SG13G2 HV switching with external
-50 Ω terminations. A schematic of the four-lane output path (final serializer
-stage, pre-driver, open-drain output stage and bias) has a corrected record
-for NOM and one additional corner. [Local zero-load checks](sim/tx-drv/records/20270101-135605-2bcaf66.md)
-at a 5 ps maximum step left margins of 5.36 ps at 25 MHz and 4.60 ps
-at 74.25 MHz above the proposed 75 ps minimum. The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
+50 Ω terminations. The four-lane schematic models the final serializer
+stage, pre-driver, open-drain output stage and bias. With terminations,
+these blocks drew 135.835 mW at NOM. [Local checks with controlled ngspice startup](sim/tx-drv/records/20270101-151224-0c5c44d.md)
+at a 5 ps maximum step left zero-load margins of 5.36 ps at 25 MHz and
+4.60 ps at 74.25 MHz above the proposed 75 ps minimum. The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
 has job IDs for 17 of 48 requests. Its limiting corners and grid power remain
 unknown. Mismatch, safe-operating-area cases, layout and physical timing
 verification are pending. The schematic results ratify no spec row.
@@ -48,8 +48,9 @@ verification are pending. The schematic results ratify no spec row.
 
 **Not being built yet, and what it waits on:**
 
-- **3.3 V sink termination and driver stress.** With the core unpowered, the
-  external 50 Ω terminations can hold the pads at 3.465 V. S4 remains open
+- **3.3 V sink termination and driver stress.** The maximum G135 AVCC
+  setting is 3.465 V. A switching pad reached 3.46723 V in a local 5 ps
+  check. Pad stress with the core unpowered still needs testing. S4 remains open
   for any HV junction with reverse bias above 1.6 V until a decision record
   cites a qualified limit. [Terminal limits and hot-plug cases](spec/target-spec.md#4-output-safe-operating-area)
 - **Bit-clock generation.** Pairs with [`sg13g2-pll`](https://github.com/2AMLogic/sg13g2-pll) (371.25 MHz DDR / 742.5 MHz bit clock from 74.25 MHz pixel clock) and [`sg13g2-bandgap`](https://github.com/2AMLogic/sg13g2-bandgap) tail-current bias.
