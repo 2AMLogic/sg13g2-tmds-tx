@@ -31,13 +31,26 @@ revision; that record may move the number. A proposed row may not be relaxed to
 make a result pass, exactly as a ratified one may not — the difference is what
 the project has committed to, not how freely the number may move.
 
+Sections 1 and 2 define **test conditions**. Their rate range, supplies and
+temperatures are what a bench applies, not ratings the block has achieved; R1
+and R2 carry the same numbers as requirements and are proposed. The grading
+rules written under the section 4.2 table belong to rows S1–S6 and are proposed
+with them.
+
+Work that produces row evidence, starting with driver characterization
+([#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3)), uses the ratified
+methods as they stand and compares its results with the section 3 and 4.2
+numbers as proposed targets. It does not wait for those rows to be ratified,
+because its results are part of what ratifies them.
+
 Nothing is waived by this split: the open items of DR-0001 stay open, and
 sections 1, 2 and 4 to 6 apply in full to every proposed row's eventual
 evidence.
 
 Every row ID in sections 3 and 4.2 appears on exactly one line of the table
-above, and `verification/test_spec_status.py` fails if one does not, so a row
-added later cannot inherit a ratified status by being left out.
+above with the status `**proposed**`. `verification/test_spec_status.py` fails if
+a row is missing, repeated, or has an empty or different status, so a row added
+later cannot inherit a ratified status by being left out.
 
 ## 1. Signaling reference
 
@@ -77,7 +90,8 @@ when on-die resistors are present. **NOM** is `tt`, 27 °C, 1.20 V, 3.300 V.
 
 Other fixed test conditions for analog checks: 50.0 Ω terminations; total
 external capacitance `C_load` = 1.5 pF from each pad to ground (in addition to
-on-die and extracted pad capacitance); stimulus is the real serializer and
+on-die and extracted pad capacitance) unless a row also names another value, as
+E2 does for its lower bound; stimulus is the real serializer and
 pre-driver, driven by a PRBS of at least 2⁷−1 bits, not an ideal source at the
 output device gates. Any external bias current or voltage the block needs is
 declared with its tolerance and applied at both extremes. The input clocks are
@@ -92,23 +106,40 @@ at the matching conditions.
 
 ### 2.3 Mismatch and statistical pass rule
 
-Applies to the rows marked **S**. Corner selection is **per bound, not per
-row**: a row's observables are enumerated first (E1 has three — single-ended
-low, single-ended high and differential swing — each two-sided, so six bounds;
-E2 has two observables, `t_r` and `t_f`, each two-sided in each of its two
-measurements; E3 has one bound at each graded rate), because the limiting G135
-point can differ between them. Run 300 Monte Carlo samples with local mismatch
-(`*_mismatch` sections) at each of: NOM, and, for **each bound**, the G135 point
-with the smallest margin to that bound. Points that coincide are deduplicated
-and run once, and the evidence records which bounds each surviving point was
-selected for, so one run is not counted as independent coverage of two bounds.
-Seeds are recorded. A point passes only if **all 300 samples meet the limit**
-and `|sample mean − limit| ≥ 3 × sample standard deviation` for each bound. A
+Applies to the rows marked **S**. Selection is **per bound, not per row**. A
+bound is one limit on one observable in one declared test condition (graded
+rate, `C_load`, measurement), because the limiting corner can differ between any
+two of them:
+
+| Row | Limits | Declared conditions | Bounds |
+|---|---|---|---|
+| E1 | single-ended low, single-ended high and differential swing, each two-sided: 6 | 74.25 and 25 MHz | 12 |
+| E2 | `t_r` and `t_f`, each in measurements (a) and (b), each with `≤ 0.40 UI` at `C_load` 1.5 pF, `≥ 75 ps` at 1.5 pF and `≥ 75 ps` at 0: 12 | 74.25 and 25 MHz | 24 |
+| E3 | `≤ 0.15 UI` at both rates; `≤ 200 ps` at 74.25 MHz only | as listed | 3 |
+
+1. **Select.** For each bound, in that bound's own condition and over all lanes
+   it applies to, take NOM and the G135 point with the smallest margin. The
+   margin search includes both extremes of every external bias and input-clock
+   duty cycle that §2.1 requires, and the run uses the worst one.
+2. **Keep at least two corners per row.** If a row's bounds select fewer than two
+   distinct G135 points other than NOM, add the point with the next smallest
+   margin to each of its bounds, and repeat until there are at least two.
+3. **Deduplicate.** Selections with the same G135 point, bias and duty extremes,
+   rate, `C_load` and stimulus are run once. The evidence records which bounds
+   each run was selected for, so one run is not counted as independent coverage
+   of two bounds.
+4. **Run** 300 Monte Carlo samples with local mismatch (`*_mismatch` sections)
+   for each remaining selection, with seeds recorded.
+
+A run passes only if, for every bound graded in its condition, **all 300 samples
+meet the limit** and `|sample mean − limit| ≥ 3 × sample standard deviation`. A
 sample that fails to converge is a failure. Zero failures in 300 independent
-draws bounds the failure fraction below 0.994 % at 95 % confidence **at that
-sampled point only**, for the bound that point was selected for; the bound does
-not aggregate across points, rows or bounds, and no stronger yield claim is
-made.
+draws bounds the failure fraction below 0.994 % at 95 % confidence (one-sided)
+**at that sampled point only**, for the bound that point was selected for; the
+bound does not aggregate across points, rows or bounds, and no stronger yield
+claim is made. No `target_yield` is declared, so `klt yield` reports these runs
+without grading a yield claim (DR-0001 correction 20).
+
 Global process spread is covered by G135, not by Monte Carlo. The SOA checks of
 section 4 are applied to every sample of these runs.
 
@@ -194,32 +225,54 @@ Every row in this section is **proposed** (section 0).
 | S2 | Every other HV MOS case: `V_GD`, `V_GB`, `V_DS` at any length and temperature; `V_GS` at −40 or 125 °C, or below the S1 lengths | `≤ 3.0 V` [MC] |
 | S3 | LV MOS: `V_GS` at `T_j` = 125 °C; all other pairs and temperatures (`V_GD`, `V_GB`, `V_DS`, and `V_GS` at −40 and 27 °C) | `≤ 1.65 V` [PS] for the first; `≤ 1.6 V` [MC] for the rest |
 | S4 | Source/drain-to-bulk junctions | LV reverse `≤ 1.6 V` [MC]. HV reverse: `≤ 1.6 V` [MC] passes; above 1.6 V is **open** (no qualified limit, see below). Forward `≤ 0.3 V`, LV and HV |
-| S5 | Current: every wire, contact, via and resistor on an output path | average current `≤` the [PS] §2.15 value (resistors: §2.8, §2.9) for the actual drawn width and contact/via count; every junction forward current `≤ 1 µA` |
-| S6 | Back-power and off-state (core unpowered, `AVCC` present), **settled DC only** (§4.3) | each pad sinks `≤ 200 µA`; with the `VDD1V2` source disconnected and 100 kΩ from `VDD1V2` to ground, the rail stays `≤ 0.12 V` (at most 1.2 µA aggregate DC back-feed) |
+| S5 | Current: (i) every wire, contact, via and resistor on an output path; (ii) every source/drain-to-bulk junction | (i) **average** current, over the interval defined below, `≤` the [PS] §2.15 value (resistors: §2.8, §2.9) for the actual drawn width and contact/via count; (ii) forward conduction current `≤ 1 µA` at every instant |
+| S6 | Back-power and off-state (core unpowered, `AVCC` present), **DC operating point only** (below) | each pad sinks `≤ 200 µA`; with the `VDD1V2` source disconnected and 100 kΩ from `VDD1V2` to ground, the rail stays `≤ 0.12 V` (at most 1.2 µA aggregate DC back-feed) |
 
 No time-at-overshoot allowance applies, because the PDK publishes none. Any
 other device type on a pad (HBT, MIM, ESD diode, taped-out IO cell) needs its
 own limits added through a decision record, with a citation, before use.
 
-**S6 probe and grading window.** S1–S5 are instantaneous and are graded over the
-whole of every case. S6 is the only DC row, and it grades **leakage**, so its
-probe and window are defined separately from transient stress:
+**Instantaneous, averaged and DC limits.** S1–S4 and S5 (ii) hold at every
+instant of every case, edges included. S5 (i) is an average and S6 is a DC
+value; each is taken as follows.
 
-- *Probe.* The pad current is the current into the block's pad terminal, taken
-  at the boundary of the macro of section 6. The displacement current of the
-  §2.1 external `C_load` and of the §4.3 series inductance is **excluded** — it
-  flows in the external network, not into the block. Reverse: a pad sinking
-  current into the block is positive.
-- *Window.* S6 is graded only inside a **settled window**: the deck runs to a DC
-  solution, or a transient runs on until every pad current and the `VDD1V2` rail
-  change by less than 1 % over a 1 µs interval, and the reported value is the
-  mean over the last 1 µs of that interval. Every point's settling time is
-  recorded.
-- *Why the separation.* At the 1 ns hot-plug edge of §4.3 case H2 the 1.5 pF
-  load alone carries `1.5 pF × 3.465 V / 1 ns = 5.20 mA` through the pad node,
-  26 × the 200 µA limit, with no leakage path involved. Grading a DC leakage
-  number against that edge measures the external capacitor. Edge transients are
-  graded by S1–S5, which are the rows written for them.
+**S5 (i) averaging interval.** The averaged quantity is the magnitude `|i(t)|`,
+because the signed mean of a bidirectional current, such as a gate wire's, is
+near zero at any width.
+
+| Stimulus | Interval |
+|---|---|
+| Repeating switching (N, O, and H1 and H3 while the inputs toggle) | a whole number of stimulus periods, at least 127 characters, as in section 5 |
+| Static (N with the clock stopped, O static, H4, and the held state after an edge) | none: the DC value |
+| Plug, unplug or ramp edge (H1, H2, H3) | the largest average over any window as long as that edge or ramp (1 ns, 1 µs or 1 ms in H1 and H2; 1 µs, 100 µs or 10 ms in H3), searched from the start of the edge to the end of the run |
+
+Every line that applies to a case is checked, and the largest result is graded.
+The edge window is no longer than the event, so idle time around an edge cannot
+dilute its current. The intervals are project rules: [PS] derives its values from
+electromigration lifetime and states neither an averaging interval nor a pulse
+rating, so a passing S5 makes no peak-current claim.
+
+**S5 (ii) junction current.** This is the junction's conduction current. The
+charging current of its depletion capacitance, which flows whenever the pad
+moves, is not forward conduction. The S4 forward-voltage limit applies as well.
+
+**S6 probe and DC state.** S6 grades leakage.
+
+- *Probe.* The pad current is the current into the block's pad terminal, at the
+  boundary of the macro of section 6, positive when the pad sinks current. The
+  current of the external `C_load` is not part of it.
+- *Value.* S6 is graded on a **converged DC operating point** with every source
+  held at its value for the case, at the simulator's default `gmin` (1e-12 S) or
+  lower. For H2 and H3 the solution starts from the final node voltages of that
+  case's transient, so it is the state the edge leads to. A point that does not
+  converge is not a pass. A transient value is never graded, however flat it is.
+- *Why not a transient.* A small change over a window limits the slope, not the
+  error that remains. A constant 1.3 µA into the 100 kΩ load with 100 pF on the
+  rail moves by only 0.95 % from 24 to 25 µs and averages 118.8 mV there, inside
+  the 0.12 V limit; its operating point is 130 mV, which fails.
+- *Why not an edge.* At the 1 ns edge of case H2 the 1.5 pF load alone carries
+  `1.5 pF × 3.465 V / 1 ns = 5.20 mA`, 26 × the 200 µA limit, with no leakage
+  path involved. S1–S5 grade the edges.
 
 **HV junctions (S4).** An NMOS on the p-substrate has its bulk at ground, so a
 drain on a pad sees a reverse bias equal to the pad voltage: up to `AVCC`
@@ -254,17 +307,21 @@ also run with 0 nH.
 | H1 | on | plug and unplug | `AVCC` 0 ↔ max, edge 1 ns, 1 µs, 1 ms; also one leg of a pair connected before the other |
 | H2 | 0 V | plug and unplug | as H1 |
 | H3 | ramps 0 ↔ 1.32 V in 1 µs, 100 µs, 10 ms | connected at max | both ramp directions, inputs and clocks unknown/toggling |
-| H4 | 0 V, both as a 0 V source and floating (S6 load) | connected at max | static, run to a settled DC solution so floating internal nodes reach their leakage values |
+| H4 | 0 V, both as a 0 V source and floating (S6 load) | connected at max | static, at a DC operating point, so floating internal nodes sit at their leakage values |
 
 N is graded over G135. O and H1–H4 are graded over the five MOS corners × three
-temperatures at `AVCC` max (15 points), with resistor corners as in 2.1. All of
-S1–S5 apply to every case, over the whole of it, including every plug, unplug
-and ramp edge. S6 applies only to unpowered cases and only in the settled window
-of §4.2: its pad-current limit to H2 and H3 at `VDD1V2` = 0 with `AVCC` settled
-at max after the plug edge, and to H4; its rail-rise limit only to the H4
-variant with the source disconnected and the 100 kΩ load. No S6 value is read
-during a plug, unplug or ramp edge; the edges themselves are S1–S5's to grade. The evidence lists, per device and terminal pair, the
-peak value, the case and the point where it occurred.
+temperatures at `AVCC` max (15 points), with resistor corners as in 2.1.
+
+S1–S5 apply to the whole of every case, including every plug, unplug and ramp
+edge: S1–S4 and S5 (ii) at every instant, S5 (i) over the intervals of §4.2. S6
+applies only to unpowered cases and only at the DC operating point of §4.2: its
+pad-current limit to H2 and H3 at `VDD1V2` = 0 with `AVCC` held at max after the
+edge, and to H4; its rail-rise limit only to the H4 variant with the source
+disconnected and the 100 kΩ load. No S6 value is read during an edge.
+
+The evidence lists, per device and terminal pair, the peak value, the case and
+the point where it occurred, and per conductor the largest S5 (i) average with
+its case, point and interval.
 
 ## 5. Active power boundary
 

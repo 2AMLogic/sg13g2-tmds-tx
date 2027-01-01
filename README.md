@@ -68,7 +68,8 @@ P1 targets a total power delivered by both supplies of 160 mW at the nominal
 corner (NOM); that and every other row number is a target, not a ratified limit
 and not a compliance claim. Issue
 [#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3) covers schematic
-driver characterization. Rows requiring extraction need measurements from the
+driver characterization, using the ratified methods and comparing with the row
+numbers as proposed targets. Rows requiring extraction need measurements from the
 layout netlist specified in §6.
 
 The [historical README draft](https://github.com/2AMLogic/sg13g2-tmds-tx/blob/53ecda411522404d7b5de78491e39bf0b6e9aa81/README.md#target-specification-draft--engineering-to-ratify-see-issue-1)
