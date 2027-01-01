@@ -44,6 +44,12 @@ averaged over 127 characters, the section 5 window.
 | `device_probe.py` | One DC sweep of an HV and an LV NMOS at a chosen corner: the measurement behind the output-stage choice in `design/README.md` |
 | `records/` | Append-only records. A later record supersedes an earlier one by saying so; none is edited or deleted |
 
+## Records
+
+| Record | What ran | Outcome |
+|---|---|---|
+| [20270101-093126-b159b52](records/20270101-093126-b159b52.md) | All 2160 grid units on the batch fleet, plus the five NOM units | Every unit returned a complete result. No graded E1, E2, E3 or duty bound is missed or marginal. Schematic level; ratifies no row; S4 stays open |
+
 ## Run it
 
 ```sh
