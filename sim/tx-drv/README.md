@@ -63,11 +63,11 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 ## Resume the corrected G135 sweep
 
-The [23 saved job IDs](g135-20270101.jobs.json) cover 1269 planned units.
+The [24 saved job IDs](g135-20270101.jobs.json) cover 1404 planned units.
 The [partial record](records/20270101-162826-fb87095.md) holds the verified
-results of 17 of these jobs, 999 units. The other 6 jobs were launched
-later and are not in a record yet. The 25 requests without a job cover
-891 units, including 621 with 1.5 pF loads.
+results of 17 of these jobs, 999 units. The other 7 jobs were launched
+later and are not in a record yet. The 24 requests without a job cover
+756 units, including 621 with 1.5 pF loads.
 Use a host runtime with the batch submission profile. A session container
 without that profile can validate the plan offline, but cannot fetch or
 submit jobs. Before starting the download, check the configured route
@@ -87,8 +87,8 @@ python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
 python3 sim/tx-drv/run.py collect --workers 2
 ```
 
-`fetch` waits for jobs that are still running. Check for 1269 verified grid
-units, including 810 zero-load and 459 loaded units. If klt reports
+`fetch` waits for jobs that are still running. Check for 1404 verified grid
+units, including 945 zero-load and 459 loaded units. If klt reports
 `batch_launch_credentials` on attach, use a host with the configured
 `batch-runner-submit` profile. Keep the existing IDs.
 Once the saved results have been checked, launch the remaining requests.
@@ -100,6 +100,13 @@ python3 sim/tx-drv/run.py fetch
 python3 sim/tx-drv/run.py nominal
 python3 sim/tx-drv/run.py collect --workers 2
 ```
+
+Allow at least 20 minutes for each round of launches and do not stop
+`submit` partway, because that also ends the launches in progress. On a host
+limited to one CPU, six parallel launches needed about seven minutes for
+their first attempt, which left time for one retry. Cancel refused jobs
+with `klt sim <request>.request.json --cancel <job id>`, using the ID in the
+launch log under `submit/`. A refused job can keep holding fleet capacity.
 
 Resume at the failed command in the same directory. Keep the updated
 `jobs.json` when changing hosts. Repeat `submit` after capacity refusals
