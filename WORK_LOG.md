@@ -10,6 +10,16 @@ Entries are grouped by date, newest first. Each entry references the merged PR o
 
 ## Entries
 
+### 2027-01-01
+
+- **PR #21**: Ratify D1 with exhaustive RTL and SG13G2 encoder checks
+- **PR #16**: Partially ratify the TMDS target specification: methods ratified, limits proposed
+- **PR #13**: Remove the duplicate result list from the PVT grid runner
+- **PR #12**: Remove the redundant corner-selection wrapper from the simulation CLI
+- **Issue #14** (closed): spec: ratify D1 with exhaustive encoder checks on RTL and the synthesized netlist
+- **Issue #11** (closed): Remove the second result list from the PVT grid runner
+- **Issue #9** (closed): Remove the redundant corner-selection wrapper from the simulation CLI
+
 ### 2026-12-31
 
 - **PR #4**: spec: target specification and DR-0001 (proposed)
