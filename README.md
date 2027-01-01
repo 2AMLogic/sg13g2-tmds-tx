@@ -36,7 +36,7 @@ cadence. An ngspice fixture exercises SG13G2 HV switching with external
 50 Ω terminations. A schematic of the four-lane output path (final serializer
 stage, pre-driver, open-drain output stage and bias) has a corrected record
 for NOM and one additional corner. The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
-has job IDs for 9 of 48 requests. Its limiting corners and grid power remain
+has job IDs for 17 of 48 requests. Its limiting corners and grid power remain
 unknown. Mismatch, safe-operating-area cases, layout and physical timing
 verification are pending. The schematic results ratify no spec row.
 [Digital regression](verification/README.md)

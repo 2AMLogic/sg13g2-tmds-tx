@@ -58,11 +58,11 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 
 ## Resume the corrected G135 sweep
 
-The [nine job IDs](g135-20270101.jobs.json) from [PR 22](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/22#issuecomment-8279943891)
-cover 783 planned units. Another 39 requests cover 1377 units, including
-972 with 1.5 pF loads. No corrected grid results have been recorded yet.
+The [17 saved job IDs](g135-20270101.jobs.json) cover 999 planned units.
+The other 31 requests cover 1161 units, including
+756 with 1.5 pF loads. No corrected grid results have been recorded yet.
 Use the same decks and netlist on a host with the batch submission profile.
-For a fresh work directory, import the IDs before submitting so these nine
+For a fresh work directory, import the IDs before submitting so these
 requests do not launch twice.
 
 ```sh
