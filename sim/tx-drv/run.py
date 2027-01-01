@@ -617,10 +617,21 @@ def collect(work: Path, chosen: dict[str, Attempt], workers: int = 1) -> dict[st
     }
 
 
+EDGE_MINIMA = {
+    f"e2{phase}_{key}_min_s": f"E2({phase}) {direction}"
+    for phase in "ab" for key, direction in (("tr", "rise"), ("tf", "fall"))
+}
+
+
 def fastest_edge(row: dict) -> tuple[float, str]:
     """Fastest 20–80 % transition over both E2 phases and directions."""
-    return min((float(row[f"e2{phase}_{key}_min_s"]), f"E2({phase}) {direction}")
-               for phase in "ab" for key, direction in (("tr", "rise"), ("tf", "fall")))
+    return min((float(row[key]), label) for key, label in EDGE_MINIMA.items())
+
+
+def limiting_row(good: list[dict], column: str, sign: int) -> dict:
+    """Smallest margin among verified rows, breaking exact ties in grid order."""
+    pick = min if sign > 0 else max  # lower or upper bound
+    return pick(good, key=lambda row: float(row[column]))
 
 
 def cmd_collect(args) -> int:
@@ -631,8 +642,8 @@ def cmd_collect(args) -> int:
         for row in table:
             counts[row["status"]] = counts.get(row["status"], 0) + 1
         print(label, counts)
-    # Identify the units to recheck from the current grid, even if a later
-    # download changes the fastest corner. Local checks never enter selection.
+    # A unit can limit one phase or direction without having the fastest
+    # edge overall. Select all four bounds before rounding or deduplicating.
     for rate in bench.RATES_MHZ:
         zero = [r for r in tables["points"] if r["rate_mhz"] == rate and not r["c_load_pf"]]
         good = [r for r in zero if r["status"] == "ok"]
@@ -641,6 +652,13 @@ def cmd_collect(args) -> int:
             edge, label = fastest_edge(worst)
             print(f"{rate:g} MHz zero load ({len(good)}/{len(zero)} verified), fastest UI/32 edge "
                   f"{label} {edge * 1e12:.2f} ps at {worst['unit']}")
+            limits: dict[str, list[str]] = {}
+            for column, label in EDGE_MINIMA.items():
+                unit = limiting_row(good, column, 1)["unit"]
+                limits.setdefault(unit, []).append(label)
+            print("Zero-load units to recheck" + (" (provisional)" if len(good) < len(zero) else ""))
+            for unit, labels in limits.items():
+                print(f"  {unit} for {', '.join(labels)}")
     return 0
 
 

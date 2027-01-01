@@ -63,7 +63,15 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 The [17 saved job IDs](g135-20270101.jobs.json) cover 999 planned units.
 The other 31 requests cover 1161 units, including
 756 with 1.5 pF loads. No corrected grid results have been recorded yet.
-Use the same decks and netlist on a host with the batch submission profile.
+Use a host runtime with the batch submission profile. A session container
+without that profile can validate the plan offline, but cannot fetch or
+submit jobs. Before starting the download, check the configured route
+with a read of one saved job. This launches nothing.
+
+```sh
+klt sim --job-status klt-sim-178c370bf762 --format json
+```
+
 For a fresh work directory, import the IDs before submitting so these
 requests do not launch twice.
 
@@ -95,9 +103,12 @@ terminal while `submit` waits for capacity. Repeat it after the last launch.
 unit takes about 0.4 s of CPU time, and several times that on a busy host.
 Both accept `--workers 2`.
 
-Investigate any missing or unusable rows. At each rate, `collect` names
-the fastest verified zero-load unit so far. Check for 540 of 540 at each
-rate, then [repeat those units at finer steps](#check-the-solver-step).
+Investigate any missing or unusable rows. At each rate, `collect` lists
+the units that limit the four zero-load bounds (rise and fall in each
+of E2(a) and E2(b)). Check for 540 of 540 verified zero-load units at
+each rate, then [repeat every listed unit at finer steps](#check-the-solver-step).
+The list is provisional while any zero-load result at that rate is missing
+or unusable.
 Append the complete sweep with
 `python3 sim/tx-drv/record.py --workers 2 --supersedes 20270101-100345-6eb99ba`.
 Include any missed or marginal bounds.
@@ -182,14 +193,15 @@ as results arrive. To replace an earlier record, run
 
 Grid and NOM decks use a maximum transient step of UI/32 (125 ps at
 25 MHz and 42.088 ps at 74.25 MHz). At zero load, run the same unit
-locally first, then change only the maximum step. For example, the two
-units identified in review can be checked with
+locally first, then change only the maximum step. For example, check both
+duties at the same ff point and both rates with
 
 ```sh
-for unit in ff_27c_1.32v_3.135v_f25_c0_bhi_dhi ff_27c_1.32v_3.135v_f74p25_c0_bhi_dhi
+for unit in ff_27c_1.32v_3.135v_f74p25_c0_bhi_dlo ff_27c_1.32v_3.135v_f74p25_c0_bhi_dhi \
+            ff_27c_1.32v_3.135v_f25_c0_bhi_dlo ff_27c_1.32v_3.135v_f25_c0_bhi_dhi
 do
     python3 sim/tx-drv/run.py crosscheck "$unit"
-    for step in 20 10 5 4
+    for step in 5 4
     do
         python3 sim/tx-drv/run.py crosscheck "$unit" --max-step-ps "$step"
     done
@@ -197,9 +209,12 @@ done
 python3 sim/tx-drv/run.py collect
 ```
 
-Use the units printed by `collect` if a later result changes either
-minimum. A 2 ps step is also available. At 25 MHz, ngspice 47 aborted
-that check at 489.4 ns. The incomplete trace gets an error and no grade.
+For the grid, use the full list printed by `collect` at both rates.
+It selects each bound before rounding and groups the bounds by unit.
+Checking only the fastest edge at a rate can leave other bounds unchecked.
+Steps of 20, 10 and 2 ps are also available. At 25 MHz and 53 % duty,
+ngspice 47 aborted the 2 ps check at 489.4 ns. The incomplete trace gets
+an error and no grade.
 Each step has its own request, deck, attempt history and
 `crosschecks.csv` row. A blank `max_step_ps` means UI/32. Only an
 identical deck enters the local versus fleet comparison.
@@ -304,6 +319,6 @@ for the serializer never enters the measurements.
   rising `clk_half` edge), not taken from extracted digital timing.
 - Every run starts from a DC operating point. Bias start-up and loop stability
   are not exercised.
-- UI/32 can overstate the zero-load margin. At the 25 MHz unit above,
+- UI/32 can overstate the zero-load margin. At 25 MHz and 53 % duty above,
   the fastest edge fell from 86.99 ps at UI/32 to 80.36 ps at 5 ps.
   A single NOM comparison cannot bound solver sensitivity across G135.

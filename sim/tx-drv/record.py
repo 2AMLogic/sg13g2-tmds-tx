@@ -176,7 +176,7 @@ def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]
         if not good:
             lines.append(f"{head}no result | — | — | {tail} — |")
             continue
-        worst = min(good, key=lambda row: sign * (value(row, column) - limit))
+        worst = run.limiting_row(good, column, sign)
         seen = value(worst, column)
         # Match both the physical unit and this bound's phase and direction.
         refined = []

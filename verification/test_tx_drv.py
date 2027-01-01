@@ -1299,7 +1299,33 @@ class Execution(unittest.TestCase):
                 patch.object(run, "print") as output:
             run.cmd_collect(SimpleNamespace(work=Path(tmp), workers=1))
             output.assert_any_call("25 MHz zero load (2/2 verified), fastest UI/32 edge E2(b) fall 81.00 ps at fast")
+            output.assert_any_call("Zero-load units to recheck")
+            output.assert_any_call("  slow for E2(a) rise, E2(a) fall, E2(b) rise")
+            output.assert_any_call("  fast for E2(b) fall")
             output.assert_any_call("74.25 MHz zero load (1/2 verified), fastest UI/32 edge E2(a) rise 88.00 ps at other")
+
+    def test_collect_lists_each_zero_load_limit_before_rounding(self):
+        # The two PRBS rises print as 84.73 ps. The reference edges are
+        # faster at high duty, even though the fastest edge is at low duty.
+        def row(unit, ar, af, br, bf, **overrides):
+            return {"unit": unit, "rate_mhz": 74.25, "c_load_pf": 0, "status": "ok",
+                    "e2a_tr_min_s": ar * 1e-12, "e2a_tf_min_s": af * 1e-12,
+                    "e2b_tr_min_s": br * 1e-12, "e2b_tf_min_s": bf * 1e-12, **overrides}
+
+        tables = {"points": [row("hi", 88.67694, 88.29577, 84.73248, 85.38763),
+                             row("lo", 88.67748, 88.29619, 84.73109, 85.37521),
+                             row("bad", 75, 75, 75, 75, status="error"),
+                             row("loaded", 76, 76, 76, 76, c_load_pf=1.5)],
+                  "crosschecks": [row("local", 77, 77, 77, 77)]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "collect", return_value=tables), \
+                patch.object(run, "print") as output:
+            run.cmd_collect(SimpleNamespace(work=Path(tmp), workers=1))
+            output.assert_any_call("Zero-load units to recheck (provisional)")
+            checks = [args[0] for args, _ in output.call_args_list if args[0].startswith("  ")]
+            self.assertEqual(checks, [
+                "  hi for E2(a) rise, E2(a) fall",
+                "  lo for E2(b) rise, E2(b) fall",
+            ])
 
     def test_record_matches_solver_checks_by_unit_phase_and_direction(self):
         point, other = [p for p in run.grid_points() if not p.c_load and p.rate_mhz == 25][:2]
