@@ -7,11 +7,17 @@ VERILOG_SOURCES := ../rtl/tmds_encoder.v ../rtl/tmds_serializer.v channel.v
 include $(shell cocotb-config --makefiles)/Makefile.sim
 
 # Every spec row must carry an explicit ratification status (spec section 0).
-sim: spec-status
+sim: spec-status tx-drv
 
 .PHONY: spec-status
 spec-status:
 	python3 -I $(CURDIR)/test_spec_status.py
+
+# The output-path bench's stimulus, grid, reduction, grading and record tables.
+# Pure Python: needs neither a simulator nor a PDK.
+.PHONY: tx-drv
+tx-drv:
+	python3 -I $(CURDIR)/test_tx_drv.py
 
 # CI exercises D1 on the pinned RTL without needing synthesis tools or a PDK.
 all: d1-rtl

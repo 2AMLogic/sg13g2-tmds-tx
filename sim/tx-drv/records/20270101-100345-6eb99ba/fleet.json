@@ -1,0 +1,179 @@
+{
+ "capacity_refusals": 0,
+ "fleet_crosschecks": [],
+ "grid": {},
+ "local": {
+  "xcheck_sf_125c_1.08v_3.465v_f74p25_c1p5p_bhi_dlo_x10": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  }
+ },
+ "nominal": {
+  "nom_tt_27c_1.20v_3.300v_f25_c0_bnom_dnom": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  },
+  "nom_tt_27c_1.20v_3.300v_f25_c1p5p_bnom_dnom": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  },
+  "nom_tt_27c_1.20v_3.300v_f74p25_c0_bnom_dnom": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  },
+  "nom_tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  },
+  "nom_tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom_x10": {
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.9.2.dev111+g978f7464fae1",
+   "model_file_sets": [],
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  }
+ },
+ "reference_checks": [
+  {
+   "e2a_s": 0.0,
+   "e2b_s": 3.4845214914367806e-17,
+   "level_v": 3.5243222074043956e-07,
+   "time_s": 3.4845214914367806e-17,
+   "unit": "tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom"
+  },
+  {
+   "e2a_s": 9.166683199414644e-18,
+   "e2b_s": 1.6782904352615814e-16,
+   "level_v": 6.896364812547517e-07,
+   "time_s": 1.6782904352615814e-16,
+   "unit": "tt_27c_1.20v_3.300v_f74p25_c0_bnom_dnom"
+  },
+  {
+   "e2a_s": 0.0,
+   "e2b_s": 1.9555343774141625e-17,
+   "level_v": 1.2270892879584494e-07,
+   "time_s": 1.9555343774141625e-17,
+   "unit": "tt_27c_1.20v_3.300v_f25_c1p5p_bnom_dnom"
+  },
+  {
+   "e2a_s": 3.904312343584992e-18,
+   "e2b_s": 2.072659975778119e-16,
+   "level_v": 9.492693965773569e-06,
+   "time_s": 2.072659975778119e-16,
+   "unit": "tt_27c_1.20v_3.300v_f25_c0_bnom_dnom"
+  },
+  {
+   "e2a_s": 0.0,
+   "e2b_s": 3.4835076988780356e-17,
+   "level_v": 3.8953118242091023e-07,
+   "time_s": 3.4835076988780356e-17,
+   "unit": "tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom_x10"
+  },
+  {
+   "e2a_s": 1.4238690017793793e-18,
+   "e2b_s": 5.5608771778428885e-18,
+   "level_v": 1.3322676295501878e-15,
+   "time_s": 5.5608771778428885e-18,
+   "unit": "sf_125c_1.08v_3.465v_f74p25_c1p5p_bhi_dlo_x10"
+  }
+ ]
+}

@@ -33,14 +33,30 @@ Design stage: spec
 
 The pinned GF180 channel RTL runs in cocotb with Icarus at the 720p60
 cadence. An ngspice fixture exercises SG13G2 HV switching with external
-50 Ω terminations. The transistor-level driver design, layout and physical
-timing verification are pending. [Digital regression](verification/README.md)
+50 Ω terminations. The four-lane schematic models the final serializer
+stage, pre-driver, open-drain output stage and bias. With terminations,
+these blocks drew [135.835 mW at NOM](sim/tx-drv/records/20270101-151224-0c5c44d.md).
+[Zero-load checks at both clock duties](sim/tx-drv/records/20270101-180441-1cea7c1.md)
+at one ff point gave margins of 5.37 ps at 25 MHz and 4.55 ps at
+74.25 MHz above the proposed 75 ps minimum with a 4 ps solver step.
+At 2 ps the 74.25 MHz margin was 4.41 ps. Both 25 MHz runs at that step
+failed to converge and remain ungraded.
+The [G135 rerun](sim/tx-drv/README.md#resume-the-corrected-g135-sweep)
+has [verified 999 of 2,160 units](sim/tx-drv/records/20270101-162826-fb87095.md), none with a
+missed or marginal bound. Only the 25 MHz zero-load set is complete. The
+other limiting corners and grid power are provisional. Mismatch,
+safe-operating-area cases, layout and physical timing verification are
+pending. The schematic results ratify no spec row.
+[Digital regression](verification/README.md)
 · [HV transient and corner selftest](sim/README.md)
+· [Output path schematic](design/README.md)
+· [Output path bench and records](sim/tx-drv/README.md)
 
 **Not being built yet, and what it waits on:**
 
-- **3.3 V sink termination and driver stress.** With the core unpowered, the
-  external 50 Ω terminations can hold the pads at 3.465 V. S4 remains open
+- **3.3 V sink termination and driver stress.** The maximum G135 AVCC
+  setting is 3.465 V. A switching pad reached 3.46723 V in a local 5 ps
+  check. Pad stress with the core unpowered still needs testing. S4 remains open
   for any HV junction with reverse bias above 1.6 V until a decision record
   cites a qualified limit. [Terminal limits and hot-plug cases](spec/target-spec.md#4-output-safe-operating-area)
 - **Bit-clock generation.** Pairs with [`sg13g2-pll`](https://github.com/2AMLogic/sg13g2-pll) (371.25 MHz DDR / 742.5 MHz bit clock from 74.25 MHz pixel clock) and [`sg13g2-bandgap`](https://github.com/2AMLogic/sg13g2-bandgap) tail-current bias.

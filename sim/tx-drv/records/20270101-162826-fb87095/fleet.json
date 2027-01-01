@@ -1,0 +1,1295 @@
+{
+ "capacity_refusals": 4,
+ "fleet_crosschecks": [],
+ "grid": {
+  "f25_c0_bhi_dhi": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-178c370bf762",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 135,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:16.825628Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 373,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-178c370bf762",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 135
+  },
+  "f25_c0_bhi_dlo": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-4f1127bf4921",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 135,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:14.585442Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 474,
+    "exit_code": "0",
+    "instance_type": "c6i.4xlarge",
+    "job_id": "klt-sim-4f1127bf4921",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 135
+  },
+  "f25_c0_blo_dhi": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-9c0f0392cce2",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 135,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:16.270092Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 477,
+    "exit_code": "0",
+    "instance_type": "m6i.4xlarge",
+    "job_id": "klt-sim-9c0f0392cce2",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 135
+  },
+  "f25_c0_blo_dlo": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-6aa5cc1fa445",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 135,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:01.168474Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 374,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-6aa5cc1fa445",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 135
+  },
+  "f25_c1p5p_bhi_dhi_ff": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-21530b657700",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:14:19.548749Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 630,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-21530b657700",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dhi_fs": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-b9cbdc7f119c",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:14:20.915526Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 633,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-b9cbdc7f119c",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dhi_ss": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-43f940fcaf1c",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:36.066133Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 636,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-43f940fcaf1c",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dhi_tt": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-614cb08f56f6",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:15:33.015429Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 639,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-614cb08f56f6",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dlo_ff": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-0ef1d1d1226b",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:11.615665Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 643,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-0ef1d1d1226b",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dlo_fs": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-b9b7806091d8",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:29.915716Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 831,
+    "exit_code": "0",
+    "instance_type": "m6i.4xlarge",
+    "job_id": "klt-sim-b9b7806091d8",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dlo_sf": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-fa4d87f31167",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:35.515506Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 646,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-fa4d87f31167",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dlo_ss": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-13ef5469f7e4",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:38.641583Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 854,
+    "exit_code": "0",
+    "instance_type": "m6i.4xlarge",
+    "job_id": "klt-sim-13ef5469f7e4",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_bhi_dlo_tt": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-9826d218150f",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:44.346467Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 833,
+    "exit_code": "0",
+    "instance_type": "m6i.4xlarge",
+    "job_id": "klt-sim-9826d218150f",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f25_c1p5p_blo_dhi_ff": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-5f3f82c73996",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:16:51.147793Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 831,
+    "exit_code": "0",
+    "instance_type": "m6i.4xlarge",
+    "job_id": "klt-sim-5f3f82c73996",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f74p25_c0_bhi_dhi": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-662a5c5c1611",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 135,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:17:25.171203Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 332,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-662a5c5c1611",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 135
+  },
+  "f74p25_c1p5p_bhi_dhi_fs": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-b27703b65540",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:17:14.817432Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 594,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-b27703b65540",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  },
+  "f74p25_c1p5p_bhi_dhi_sf": {
+   "attempt": "001",
+   "backend": "batch",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": "klt-sim-61b089246d1b",
+   "klt_version": "0.10.9",
+   "model_file_sets": [],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 27,
+   "remote": {
+    "client_collected_at": "2027-01-01T16:17:18.660862Z",
+    "client_klt_version": "0.10.19.dev94+gd9833701374d",
+    "client_launched_at": null,
+    "client_submitted_at": null,
+    "elapsed_seconds": 582,
+    "exit_code": "0",
+    "instance_type": "c7i.4xlarge",
+    "job_id": "klt-sim-61b089246d1b",
+    "lifecycle": "spot",
+    "models_lib_comparison": {
+     "reason": "runner_hash_unavailable",
+     "status": "not_comparable"
+    },
+    "provider": "aws-batch-fleet",
+    "runner_compatibility": "match",
+    "runner_klt_version": "0.10.9",
+    "state": "done",
+    "worker": {
+     "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+     "ngspice_init": {
+      "lines": [
+       "set num_threads=1"
+      ],
+      "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+      "source": "thread_pin"
+     },
+     "pdk": {
+      "install": {
+       "sha256": "db6e037261ae9fa06b4c4e55f68e11ade71d1adf43c3a02e9c8be6bedd415342",
+       "synced": null,
+       "version": "0.3.0",
+       "via": null
+      },
+      "models_staged": false,
+      "root": "/opt/pdk",
+      "stamp_scheme": "store-version-sha256",
+      "stamp_scope": "executed",
+      "stamp_sha256": "550613537fc488f3b372af74a4001879f012c8465b816f1b85c6d3446b2cfb49",
+      "stamp_text": "store:0.3.0",
+      "store_layout": "flat",
+      "variant": "ihp-sg13g2"
+     },
+     "pdk_stamp_comparison": {
+      "status": "match"
+     },
+     "simulator_banner": [
+      "** ngspice-47 : Circuit level simulation program"
+     ],
+     "simulator_sha256": "8b94cdad49b3cf0e3ff5ce20421ac44e9051e6aa4f1756d1d6144542ac3aaa3c"
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 27
+  }
+ },
+ "local": {},
+ "nominal": {
+  "nom_tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom": {
+   "attempt": "001",
+   "backend": "local",
+   "engine_version": "47",
+   "errored": 0,
+   "job_id": null,
+   "klt_version": "0.10.19.dev94+gd9833701374d",
+   "model_file_sets": [
+    {
+     "files": {
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOShv.lib": "5a1f862dc304fdfe2fb9758b15d54809a688d83c3ce981dad2e8473b3e93481a",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib": "03d505847c880d233b341be115a1e5460edf4d8e9b3e8a7df791a52fa4455d67",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moshv_mismatch.lib": "2e9612bdb8252c281f422511039dc9b3ea983892aec89f8ef3361592e68fed09",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moshv_mod.lib": "d4b348b494998d7057bdde6fb111c60153d8b86175fafcfc6de461737e7a644b",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moshv_mod_mismatch.lib": "be170c9619bed19215f7f7b55141e0869344874e3fcf7f30b2d2aa37659b1a0e",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moshv_parm.lib": "eea5bbed39184cb1e2654ae29425a9ed6ee2f2341d6cb76c472591c75237bd35",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moshv_stat.lib": "cd30f22637e41fdbbaba506ebe0f17746b8438027e4651a7a87b241a39d68903",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_mismatch.lib": "2d3251e2d42eadb0f8af152a4915fdc60a68bceb95a2d17a52f90cfb34b7e63e",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_mod.lib": "124c48af28aee8f4788170b50dbb4d798e7d830c6bb37516f749e16f676fa9db",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_mod_mismatch.lib": "67672ffa1f224294a90270f687d11b804a24dbf268071c5cd98923ab1b3e2f84",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_parm.lib": "cbf10b8453a18bb70b8ad0d6e40faa0937338e699b5460947a94900db6c92a6e",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_moslv_stat.lib": "7f4cf8df714e327348ba3975a2630e9d7dd7ae1a7a88817df4890e82745f0f52",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_svaricaphv_mod.lib": "1462f67e80da7f5fa6f6b51efb0eb0e4dc7ef2da28d8bfde95a19ce2a780580a",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/sg13g2_svaricaphv_mod_mismatch.lib": "16da7669ee7e963645a604f64770d2f8d871fa8483c34e3dddaa9fcf01c51f50",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi": "2e4299c4683997e26469410dc1ab36b02ced924b1ac0972d6c4eae360e1fc796",
+      "$PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/psp103_nqs.osdi": "839b164483205601c09032951f6c41d3580f15e506dc40a7202950d3afbdfc7d"
+     },
+     "units": 1
+    }
+   ],
+   "ngspice_init": {
+    "lines": [
+     "set num_threads=1"
+    ],
+    "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc",
+    "source": "thread_pin"
+   },
+   "passed": 1,
+   "remote": {
+    "worker": {
+     "cpu_model": null,
+     "ngspice_init": null,
+     "pdk": null,
+     "pdk_stamp_comparison": null,
+     "simulator_banner": [],
+     "simulator_sha256": null
+    }
+   },
+   "status": "pass",
+   "timed_out": 0,
+   "unit_count": 1
+  }
+ },
+ "reference_checks": [
+  {
+   "e2a_s": 0.0,
+   "e2b_s": 3.4845188444588204e-17,
+   "level_v": 3.5243221119252155e-07,
+   "request": "nom_tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom",
+   "time_s": 3.4845188444588204e-17,
+   "unit": "tt_27c_1.20v_3.300v_f74p25_c1p5p_bnom_dnom"
+  }
+ ]
+}
