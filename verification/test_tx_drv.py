@@ -1379,6 +1379,39 @@ class Execution(unittest.TestCase):
                         if line.startswith("| E2(b) `t_f` | 25 | 0 |"))
             self.assertIn("**unchecked**", line)
 
+    def test_margin_table_flags_a_limiting_unit_that_changes_at_a_finer_step(self):
+        point, other = [p for p in run.grid_points() if not p.c_load and p.rate_mhz == 25][:2]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(run, "grid_points", return_value=[point, other]), \
+                patch.object(run, "nominal_points", return_value=[]):
+            work = Path(tmp)
+            run.cmd_plan(SimpleNamespace(work=work))
+            # `point` limits the PRBS fall at UI/32. At 5 ps `other` is faster, at 10 ps it is not.
+            for unit, widths in ((point, {None: 140e-12, 10: 135e-12, 5: 134e-12}),
+                                 (other, {None: 145e-12, 10: 138e-12, 5: 130e-12})):
+                completed(work, unit, run.grid_request(unit), edges={("c", 60): widths[None]})
+                for step in (10, 5):
+                    fine = replace(unit, max_step_ps=step)
+                    completed(work, fine, f"xcheck_{fine.deck_id}", edges={("c", 60): widths[step]})
+            tables = run.collect(work, run.attempts(work))
+            self.assertEqual({r["status"] for t in tables.values() for r in t}, {"ok"})
+
+            def fall(local):
+                return next(line for line in record.margin_table(tables["points"], local)
+                            if line.startswith("| E2(b) `t_f` | 25 | 0 |"))
+
+            line = fall(tables["crosschecks"])
+            self.assertIn(f"| `{point.unit_id}` |", line)
+            self.assertIn("5 ps (80.40 ps, +5.40 ps)", line)
+            self.assertIn(f"**limiting unit changed** at 5 ps to `{other.unit_id}` (78.00 ps, +3.00 ps)", line)
+            self.assertEqual(line.count("limiting unit changed"), 1)
+            # Without the other unit's check, or when that check is unusable, nothing can be flagged.
+            own = [r for r in tables["crosschecks"] if r["unit"] == point.unit_id]
+            self.assertNotIn("limiting unit changed", fall(own))
+            unusable = [r if r["unit"] == point.unit_id else {**r, "status": "error"}
+                        for r in tables["crosschecks"]]
+            self.assertNotIn("limiting unit changed", fall(unusable))
+
     def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
         point, nom = run.grid_points()[0], bench.nominal()
         with tempfile.TemporaryDirectory() as tmp:

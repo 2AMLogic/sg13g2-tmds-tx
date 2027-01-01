@@ -165,7 +165,7 @@ def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]
     """The returned unit with the smallest margin for each section 2.3 bound."""
     fine = [r for r in local or [] if r.get("max_step_ps")]
     lines = [("| Bound | Rate (MHz) | C_load | Limit | UI/32 value | Margin | Limiting unit | Returned | "
-              "Same unit at finer step (edge, margin) |"),
+              "Finer step (edge, margin) |"),
              "|---|---|---|---|---|---|---|---|---|"]
     for name, rate, loaded, column, sign, limit, scale, unit in section_2_3_bounds():
         members = select(rows, rate, loaded)
@@ -190,6 +190,16 @@ def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]
                 margin = (edge - limit) * scale
                 refined.append(f"{check['max_step_ps']} ps ({edge * scale:.2f} ps, "
                                f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
+                # UI/32 picks the unit to recheck, but another unit can be faster at this step.
+                peers = [r for r in ok_rows(select(fine, rate, loaded))
+                         if r["max_step_ps"] == check["max_step_ps"]]
+                fastest = run.limiting_row(peers, column, sign)
+                if value(fastest, column) < edge:
+                    edge = value(fastest, column)
+                    margin = (edge - limit) * scale
+                    refined.append(f"**limiting unit changed** at {check['max_step_ps']} ps to "
+                                   f"`{fastest['unit']}` ({edge * scale:.2f} ps, "
+                                   f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
             if not ok_rows(matches):
                 refined.append("**unchecked**")
         detail = "<br>".join(refined) or "—"
@@ -546,8 +556,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
                   "**Coverage is incomplete, so a limiting unit is provisional wherever fewer units "
                   "returned than were planned.** ")
                + "The final column gives local checks of the same bound at the fleet's limiting "
-               "unit. UI/32 can overstate the margin. Recheck any unchecked zero-load limit "
-               "before selecting Monte Carlo corners."), "",
+               "unit. UI/32 can overstate the margin, and another checked unit can be faster at "
+               "the same finer step. Those rows say **limiting unit changed**. Recheck any "
+               "unchecked zero-load limit before selecting Monte Carlo corners."), "",
                *margin_table(rows, local), ""]
     else:
         md += ["No verified fleet result. No G135 bound can be assessed.", ""]

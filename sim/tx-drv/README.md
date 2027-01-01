@@ -222,7 +222,10 @@ identical deck enters the local versus fleet comparison.
 
 The record shows the fastest edge at each step. In the section 2.3 table
 it also places the finer edge time and margin beside each zero-load
-bound for the **same unit, E2 phase and direction**. A different unit
+bound for the **same unit, E2 phase and direction**. If another checked
+unit is faster at the same step, the row says **limiting unit changed**
+and names it. Check both clock duties at each limiting point, because
+the faster duty can change with the step. A different unit
 may limit each bound. Repeat any row marked `unchecked` before using
 that margin to select mismatch corners. The local checks never replace
 the grid values or add coverage.
