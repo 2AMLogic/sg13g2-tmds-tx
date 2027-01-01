@@ -195,13 +195,49 @@ def fleet_summary(work: Path, conds: list[str]) -> dict:
             "errored": report.get("errored"), "timed_out": report.get("timed_out"),
             "job_id": remote.get("job_id") if isinstance(remote, dict) else None,
             "engine_version": env.get("engine_version"), "klt_version": env.get("klt_version"),
-            "remote": {k: v for k, v in remote.items()
-                       if k in ("job_id", "instance_type", "instance_id", "market", "region",
-                                "runner_version", "image", "pdk", "state", "attempts")}
-            if isinstance(remote, dict) else {},
-            "model_file_sets": list(hashes.values()),
+            "remote": _remote(remote) if isinstance(remote, dict) else {},
+            "model_file_sets": [m for m in hashes.values() if m["files"]],
         }
     return out
+
+
+def _remote(remote: dict) -> dict:
+    """The parts of a fleet report that identify the job, its host and its PDK."""
+    keep = ("job_id", "provider", "instance_type", "lifecycle", "state", "exit_code",
+            "elapsed_seconds", "runner_klt_version", "client_klt_version",
+            "runner_compatibility", "client_submitted_at", "client_launched_at",
+            "client_collected_at", "capacity_wait", "models_lib_comparison")
+    out = {k: remote[k] for k in keep if k in remote}
+    worker = remote.get("worker_environment") or {}
+    simulator = worker.get("simulator") or {}
+    out["worker"] = {
+        "pdk": worker.get("pdk"), "cpu_model": worker.get("cpu_model"),
+        "simulator_sha256": simulator.get("binary_sha256"),
+        "simulator_banner": (simulator.get("version_banner") or "").strip().splitlines()[1:2],
+        "pdk_stamp_comparison": worker.get("pdk_stamp_comparison"),
+    }
+    return out
+
+
+def crosschecks(work: Path) -> list[dict]:
+    """Grid units that `run.py crosscheck` also ran on the submitting host."""
+    points = {p.unit_id: p for p in run.grid_points()}
+    rows = []
+    for local in sorted((work / "out").glob("xcheck_*/*/stdout.bin")):
+        unit = local.parent.name
+        point = points.get(unit)
+        fleet = run.unit_dir(work, point, point.cond_id) / "stdout.bin" if point else None
+        if fleet is None or not fleet.exists():
+            continue
+        a = reduce.worst(reduce.reduce_run(point, local.read_text(errors="replace")))
+        b = reduce.worst(reduce.reduce_run(point, fleet.read_text(errors="replace")))
+        numeric = [k for k, v in a.items() if isinstance(v, (int, float))]
+        rows.append({"unit": unit, "figures": len(numeric),
+                     "identical": sum(1 for k in numeric if a[k] == b[k]),
+                     "largest_relative_difference": max(
+                         (abs(a[k] - b[k]) / max(abs(a[k]), abs(b[k]), 1e-30) for k in numeric),
+                         default=0.0)})
+    return rows
 
 
 def reference_checks(work: Path) -> list[dict]:
@@ -330,6 +366,7 @@ def write_record(work: Path, when: dt.datetime, out_root: Path) -> Path:
         raise SystemExit(f"record {record_id} exists; records are append-only")
     fleet = fleet_summary(work, manifest["requests"])
     checks = reference_checks(work)
+    cross = crosschecks(work)
     refusals, refusal_text = capacity_refusals(work)
 
     total = len(rows)
@@ -343,7 +380,13 @@ def write_record(work: Path, when: dt.datetime, out_root: Path) -> Path:
     engines = sorted({str(v["engine_version"]) for v in reports if v.get("engine_version")})
     klts = sorted({str(v["klt_version"]) for v in reports if v.get("klt_version")})
     model_sets = {json.dumps(m["files"], sort_keys=True)
-                  for v in reports for m in v["model_file_sets"] if m["files"]}
+                  for v in reports for m in v["model_file_sets"]}
+    listed = sum(1 for v in reports if v["model_file_sets"])
+    runners = sorted({str(v["remote"]["runner_klt_version"]) for v in fleet.values()
+                      if v["remote"].get("runner_klt_version")})
+    stamps = sorted({json.dumps([w["pdk"].get("stamp_text"), (w["pdk"].get("install") or {}).get("sha256")])
+                     for v in fleet.values()
+                     for w in [v["remote"].get("worker") or {}] if w.get("pdk")})
 
     md = [
         f"# {record_id}", "",
@@ -492,12 +535,23 @@ def write_record(work: Path, when: dt.datetime, out_root: Path) -> Path:
         "## Environment", "",
         f"- `klt` {', '.join(klts) or 'unknown'}; ngspice {', '.join(engines) or 'unknown'} "
         "(as reported by the returned `klt sim` reports).",
-        "- PDK: IHP SG13G2 through `klt`'s `ihp-sg13g2` variant. The model files each executing "
-        "host resolved, with their SHA-256, are in `fleet.json` (`model_file_sets`): "
-        + (f"{len(model_sets)} distinct set" + ("" if len(model_sets) == 1 else "s")
-           + " across every report returned" + ("." if len(model_sets) == 1 else
-                                                 " — **the hosts did not all use the same model files**.")
-           if model_sets else "no report listed them."),
+        f"- Fleet runner `klt` {', '.join(runners) or 'unknown (no fleet report returned)'}.",
+        "- PDK: IHP SG13G2 through `klt`'s `ihp-sg13g2` variant. "
+        + (f"{listed} of {len(reports)} returned reports list the model files their host resolved, "
+           f"with SHA-256 (`fleet.json`, `model_file_sets`): {len(model_sets)} distinct set"
+           + ("" if len(model_sets) == 1 else "s — **hosts differed**") + ". "
+           if model_sets else "No returned report lists per-file model hashes. ")
+        + (f"The other {len(reports) - listed} reports (the fleet's) carry no per-file hashes; "
+           "their models are identified only by the worker's PDK stamp "
+           + "; ".join(f"`{json.loads(x)[0]}` (install SHA-256 `{json.loads(x)[1]}`)" for x in stamps)
+           + ". " if len(reports) > listed and stamps else "")
+        + ("".join(f"Cross-check: unit `{c['unit']}` was also run on the submitting host from the "
+                   f"byte-identical deck; {c['identical']} of {c['figures']} reduced figures are "
+                   f"identical to the fleet's"
+                   + ("" if c["identical"] == c["figures"] else
+                      f" (largest relative difference {c['largest_relative_difference']:.2e})") + ". "
+                   for c in cross) if cross else
+           "No grid unit was re-run on the submitting host to cross-check the fleet's models."),
         f"- Files in `{record_id}/`: `points.csv`, `nominal.csv`, `fleet.json`. Per-unit "
         "simulator output is not committed; `points.csv` carries each unit's deck and stdout "
         "SHA-256.", "",
@@ -507,7 +561,8 @@ def write_record(work: Path, when: dt.datetime, out_root: Path) -> Path:
     shutil.copyfile(work / "nominal.csv", record_dir / "nominal.csv")
     (record_dir / "fleet.json").write_text(json.dumps(
         {"grid": fleet, "nominal": nominal_fleet, "capacity_refusals": refusals,
-         "reference_checks": checks}, indent=1, sort_keys=True) + "\n")
+         "reference_checks": checks, "fleet_crosschecks": cross},
+        indent=1, sort_keys=True) + "\n")
     record_md.write_text("\n".join(md))
     return record_md
 

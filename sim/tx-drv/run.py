@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Plan, submit and collect the tx-drv bench through `klt sim` deck lists.
 
-    plan     write every deck and one request per condition into a work directory
-    nominal  run the NOM decks (single units, so `klt sim` keeps them local)
-    submit   send the G135 requests to the batch fleet
-    collect  reduce every returned unit and write the per-point table
+    plan        write every deck and one request per condition into a work directory
+    nominal     run the NOM decks (single units, so `klt sim` keeps them local)
+    submit      send the G135 requests to the batch fleet
+    crosscheck  run one named grid unit on this host, to compare with the fleet's
+    collect     reduce every returned unit and write the per-point table
 
 The work directory (default sim/tx-drv/_build/<name>) is scratch; `record.py`
 turns its `points.csv` into the committed record. Multi-point runs always go to
@@ -58,13 +59,15 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def write_request(work: Path, name: str, points: list[bench.Point], backend: str) -> Path:
+def write_request(work: Path, name: str, points: list[bench.Point], backend: str,
+                  keep_waveform: bool = True) -> Path:
     decks = work / "decks"
     decks.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(DUT, decks / bench.DUT_NETLIST)
     units = []
     for point in points:
-        raw = "pads.raw" if backend == "local" and point.prbs_periods == 1 else None
+        raw = ("pads.raw" if keep_waveform and backend == "local" and point.prbs_periods == 1
+               else None)
         (decks / f"{point.unit_id}.spice").write_text(bench.compose(point, raw))
         unit = {"id": point.unit_id, "deck": f"decks/{point.unit_id}.spice",
                 "timeout_s": UNIT_TIMEOUT_S * point.prbs_periods}
@@ -129,6 +132,18 @@ def cmd_submit(args) -> int:
             "-o", str(work / "out"), "--format", "json"]
     code = klt_sim(argv, work / f"submit-{args.tag}.log")
     print("klt sim --batch-set exit", code)
+    return code
+
+
+def cmd_crosscheck(args) -> int:
+    """One grid unit on this host, from the byte-identical deck the fleet ran."""
+    work = args.work
+    point = {p.unit_id: p for p in grid_points()}[args.unit]
+    name = f"xcheck_{point.unit_id}"
+    request = write_request(work, name, [point], "local", keep_waveform=False)
+    code = klt_sim([str(request), "--backend", "local", "-o", str(work / "out" / name),
+                    "--portable-paths", "--format", "json"], work / f"{name}.klt.log")
+    print(name, "exit", code)
     return code
 
 
@@ -199,12 +214,14 @@ def main() -> int:
     submit.add_argument("--only", nargs="*", help="request names (default: all)")
     submit.add_argument("--max-in-flight", type=int, default=6)
     submit.add_argument("--tag", default="all")
+    cross = sub.add_parser("crosscheck")
+    cross.add_argument("unit", help="one grid unit id")
     sub.add_parser("collect")
     args = parser.parse_args()
     args.work = args.work.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     return {"plan": cmd_plan, "nominal": cmd_nominal, "submit": cmd_submit,
-            "collect": cmd_collect}[args.command](args)
+            "crosscheck": cmd_crosscheck, "collect": cmd_collect}[args.command](args)
 
 
 if __name__ == "__main__":
