@@ -21,11 +21,11 @@ import hashlib
 import json
 import multiprocessing
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
@@ -86,25 +86,17 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def write_request(work: Path, name: str, points: list[bench.Point], backend: str) -> Path:
-    decks = work / "decks"
-    decks.mkdir(parents=True, exist_ok=True)
-    netlist = decks / bench.DUT_NETLIST
-    if not netlist.exists():
-        shutil.copyfile(DUT, netlist)
-    if sha256(netlist) != sha256(DUT):
-        raise SystemExit("planned netlist differs from design, use a fresh --work directory")
+def request_files(name: str, points: list[bench.Point], backend: str) -> Iterator[tuple[Path, bytes]]:
+    """Generate the exact inputs for both planning and read-only validation."""
+    decks = Path("decks")
+    yield decks / bench.DUT_NETLIST, DUT.read_bytes()
     units = []
     for point in points:
         path = decks / f"{point.deck_id}.spice"
-        deck = bench.compose(point)
-        if path.exists() and path.read_text() != deck:
-            raise SystemExit(f"{point.unit_id}: deck changed, use a fresh --work directory")
-        if not path.exists():
-            path.write_text(deck)
+        yield path, bench.compose(point).encode()
         # Fine steps can require more solver points than a long power run.
         timeout = UNIT_TIMEOUT_S * (bench.POWER_PERIODS if point.max_step_ps else point.prbs_periods)
-        units.append({"id": point.unit_id, "deck": f"decks/{path.name}",
+        units.append({"id": point.unit_id, "deck": path.as_posix(),
                       "timeout_s": timeout,
                       "outputs": list(bench.OUTPUTS)})
     request = {"backend": backend, "engine": "ngspice",
@@ -112,27 +104,58 @@ def write_request(work: Path, name: str, points: list[bench.Point], backend: str
                "options": {"timeout_s": UNIT_TIMEOUT_S, "threads_per_worker": 1}}
     if backend == "batch":
         request["batch"] = {"capacity_wait_s": 600, "job_timeout_s": JOB_TIMEOUT_S}
-    path = work / f"{name}.request.json"
-    path.write_text(json.dumps(request, indent=1) + "\n")
-    return path
+    yield Path(f"{name}.request.json"), (json.dumps(request, indent=1) + "\n").encode()
+
+
+def check_file(path: Path, expected: bytes) -> None:
+    if not path.is_file() or path.read_bytes() != expected:
+        raise SystemExit(f"{path.name} missing or changed, use a fresh --work directory")
+
+
+def write_request(work: Path, name: str, points: list[bench.Point], backend: str) -> Path:
+    (work / "decks").mkdir(parents=True, exist_ok=True)
+    request = work / f"{name}.request.json"
+    for relative, data in request_files(name, points, backend):
+        path = work / relative
+        if path != request and path.exists():
+            check_file(path, data)
+        else:
+            path.write_bytes(data)
+    return request
+
+
+def grid_requests() -> dict[str, list[bench.Point]]:
+    requests: dict[str, list[bench.Point]] = {}
+    for point in grid_points():
+        requests.setdefault(grid_request(point), []).append(point)
+    return requests
+
+
+def plan_manifest(requests: dict[str, list[bench.Point]]) -> dict:
+    return {
+        "dut_netlist_sha256": sha256(DUT),
+        "requests": sorted(requests), "grid_units": sum(map(len, requests.values())),
+        "nominal_units": [p.unit_id for p in nominal_points()],
+    }
+
+
+def checked_manifest(work: Path, requests: dict[str, list[bench.Point]]) -> dict:
+    manifest = json.loads((work / "manifest.json").read_text())
+    if manifest != plan_manifest(requests):
+        raise SystemExit("plan or netlist differs from this revision, use a fresh --work directory")
+    return manifest
 
 
 def cmd_plan(args) -> int:
     work = args.work
     if any(work.iterdir()):
         raise SystemExit("plan needs an empty --work directory to isolate earlier runs")
-    requests: dict[str, list[bench.Point]] = {}
-    for point in grid_points():
-        requests.setdefault(grid_request(point), []).append(point)
+    requests = grid_requests()
     for name, points in requests.items():
         write_request(work, name, points, "batch")
     for point in nominal_points():
         write_request(work, f"nom_{point.unit_id}", [point], "local")
-    manifest = {
-        "dut_netlist_sha256": sha256(DUT),
-        "requests": sorted(requests), "grid_units": sum(map(len, requests.values())),
-        "nominal_units": [p.unit_id for p in nominal_points()],
-    }
+    manifest = plan_manifest(requests)
     (work / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{manifest['grid_units']} grid units in {len(requests)} requests, "
           f"{len(manifest['nominal_units'])} nominal units -> {work}")
@@ -167,8 +190,9 @@ def execute(work: Path, name: str, backend: str, *extra: str) -> tuple[int, Path
     staged = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=staging))
     argv = ["klt", "sim", str(work / f"{name}.request.json"), "--backend", backend, *extra,
             "-o", str(staged), "--report-out", str(staged / "report.json"), "--format", "json"]
+    env = bench.local_env(staged) if backend == "local" else None
     with (staged / "klt.log").open("w") as handle:
-        code = subprocess.run(argv, stdout=handle, stderr=subprocess.STDOUT, check=False).returncode
+        code = subprocess.run(argv, stdout=handle, stderr=subprocess.STDOUT, check=False, env=env).returncode
     attempt = publish(work, name, staged)
     print(name, attempt.name, "exit", code, flush=True)
     return abs(code), attempt
@@ -260,11 +284,10 @@ def job_lock(work: Path):
         yield
 
 
-def plan_snapshot(args) -> tuple[list[str], dict[str, str]]:
+def plan_snapshot(args) -> tuple[dict[str, list[bench.Point]], dict[str, str]]:
     """Read and validate one complete version of the atomically replaced jobs.json."""
-    planned = json.loads((args.work / "manifest.json").read_text())["requests"]
-    if planned != sorted({grid_request(p) for p in grid_points()}):
-        raise SystemExit("batch plan differs from this revision")
+    planned = grid_requests()
+    checked_manifest(args.work, planned)
     only = args.only
     if only is not None and (not only or len(only) != len(set(only)) or not set(only) <= set(planned)):
         raise SystemExit("--only needs one or more distinct planned request names")
@@ -278,10 +301,15 @@ def cmd_submit(args) -> int:
     """Launch the requests that have no job yet. --only relaunches the ones it names."""
     with job_lock(args.work):
         planned, jobs = plan_snapshot(args)
-        names = args.only if args.only is not None else [name for name in planned if name not in jobs]
+        names = args.only if args.only is not None else sorted(planned.keys() - jobs.keys())
         if not names:
             print("every request already has a job")
             return 0
+        # Check the entire selection before the first launch. Never repair a
+        # stale plan in place: saved jobs may have executed its original files.
+        for name in names:
+            for relative, data in request_files(name, planned[name], "batch"):
+                check_file(args.work / relative, data)
         with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
             return max(pool.map(lambda name: launch(args.work, name), names))
 
@@ -443,12 +471,8 @@ def verify_models(report: dict, unit: dict, completion: dict, backend: str) -> N
         raise reduce.RunError(f"executed model files are not {bench.PDK_VARIANT} {PDK_VERSION}")
 
 
-def verify_solver_init(report: dict, backend: str) -> str:
-    """Require the init file ngspice read on the executing host to be the bench's own.
-
-    The deck hash does not cover it. Every verified unit therefore ran with the same
-    settings, which is what makes two solver steps, or two hosts, comparable.
-    """
+def verify_solver_init(report: dict, backend: str, unit: Path) -> dict[str, str]:
+    """Check klt's generated lines and, for local runs, both startup files."""
     host = report["environment"]
     if backend == "batch":
         host = host["remote"]["worker_environment"]
@@ -458,7 +482,15 @@ def verify_solver_init(report: dict, backend: str) -> str:
     if init["lines"] != SOLVER_INIT:
         raise reduce.RunError(f"ngspice init settings are not the bench's {SOLVER_INIT}: "
                               f"{init['source']} {init['lines']}")
-    return "; ".join(init["lines"])
+    settings = {"ngspice_init": "; ".join(init["lines"])}
+    if backend == "local":
+        digest = sha256(unit.parent / "spinit")
+        if digest != sha256(bench.SPINIT):
+            raise reduce.RunError("system spinit differs from the harness")
+        if (unit / ".spiceinit").read_bytes() != ("\n".join(SOLVER_INIT) + "\n").encode():
+            raise reduce.RunError("local .spiceinit differs from the generated settings")
+        settings["spinit_sha256"] = digest
+    return settings
 
 
 def verified_outputs(work: Path, point: bench.Point, request: str,
@@ -489,6 +521,10 @@ def verified_outputs(work: Path, point: bench.Point, request: str,
             or sha256(work / "decks" / bench.DUT_NETLIST) != netlist):
         raise reduce.RunError("executed or planned netlist differs from this revision")
     row = matches[0]
+    # klt appends a staged .spiceinit after its own generated lines. The
+    # bench has no auxiliary inputs, even on workers predating result hashes.
+    if key.get("inputs") != {} or row.get("input_sha256") != {}:
+        raise reduce.RunError("unexpected or unverified klt deck inputs")
     for entry in (result, row):
         if (entry["id"] != point.unit_id or entry["status"] != "pass"
                 or entry["exit_code"] != 0 or entry["timed_out"] is not False
@@ -499,13 +535,13 @@ def verified_outputs(work: Path, point: bench.Point, request: str,
             or any(row[field] != result[field] for field in row.keys() & result.keys())):
         raise reduce.RunError("report and completion record describe different executions")
     verify_models(report, row, completion, backend)
-    init = verify_solver_init(report, backend)
+    settings = verify_solver_init(report, backend, unit)
     outputs = {name: (unit / name).read_bytes() for name in bench.OUTPUTS}
     hashes = {name: hashlib.sha256(data).hexdigest() for name, data in outputs.items()}
     if sorted(key["outputs"]) != list(bench.OUTPUTS) or hashes != completion["output_sha256"]:
         raise reduce.RunError("measurements differ from klt output hashes")
     provenance = {"backend": backend, "attempt": attempt.path.name, "deck_sha256": digest, "netlist_sha256": netlist,
-                  "ngspice_init": init, "pads_sha256": hashes["pads.raw"], "scalars_sha256": hashes["scalars.txt"]}
+                  **settings, "pads_sha256": hashes["pads.raw"], "scalars_sha256": hashes["scalars.txt"]}
     return provenance, outputs["pads.raw"], outputs["scalars.txt"].decode("ascii")
 
 

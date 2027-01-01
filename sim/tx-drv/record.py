@@ -437,8 +437,12 @@ def stress_section(rows: list[dict]) -> list[str]:
         ("LV switch gate to ground, minimum", ("gate_min_v",), min, "—"),
         ("Tail node to ground, maximum", ("tail_max_v",), max, "S3 1.6 V"),
     ]
+    peak = max(good, key=lambda r: float(r["pad_max_v"]))
+    step = f"{peak['max_step_ps']} ps" if peak.get("max_step_ps") else "UI/32"
     lines = ["| Monitor | Worst over returned units | Proposed section 4.2 value it relates to |",
-             "|---|---|---|"]
+             "|---|---|---|",
+             f"| Pad drain to grounded bulk, highest sample over the full trace | "
+             f"{float(peak['pad_max_v']):.5f} V (`{peak['unit']}`, {step}) | S4 open |"]
     for label, keys, pick, limit in items:
         lines.append(f"| {label} | {fmt(extreme(good, keys, pick), 1, 3, 'V')} | {limit} |")
     return lines
@@ -449,11 +453,10 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     if supersedes and (not RECORD_ID_RE.fullmatch(supersedes)
                        or not (out_root / f"{supersedes}.md").is_file()):
         raise SystemExit("supersedes must name an existing record")
-    manifest = json.loads((work / "manifest.json").read_text())
-    netlist_sha = run.sha256(run.DUT)
-    if manifest["dut_netlist_sha256"] != netlist_sha:
-        raise SystemExit("the decks in the work directory were planned from a different netlist")
+    manifest = run.checked_manifest(work, run.grid_requests())
+    netlist_sha = manifest["dut_netlist_sha256"]
     if git("status", "--porcelain", "--", "design", str(run.MODEL_PINS_PATH.relative_to(run.REPO)),
+           str(bench.SPINIT.relative_to(run.REPO)),
            "sim/tx-drv/bench.py", "sim/tx-drv/reduce.py",
            "sim/tx-drv/run.py", "sim/tx-drv/reference.py", "sim/tx-drv/waveform.py", "sim/tx-drv/record.py"):
         raise SystemExit("design or bench has uncommitted changes; commit before recording")
@@ -467,10 +470,6 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     chosen = run.attempts(work)
     tables = run.collect(work, chosen, workers)
     rows, nominal, local = tables["points"], tables["nominal"], tables["crosschecks"]
-    if (manifest["requests"] != sorted({r["request"] for r in rows})
-            or manifest["grid_units"] != len(rows)
-            or manifest["nominal_units"] != [r["unit"] for r in nominal]):
-        raise SystemExit("plan differs from this revision, use a fresh work directory")
     fleet = fleet_summary(chosen, manifest["requests"])
     checks = reference_checks(work, chosen, nominal + local)
     cross = crosschecks(rows, local)
@@ -581,10 +580,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
            "to ground. They bound each LV terminal pair only while the other terminal stays at "
            "or above ground."), "", *stress_section(rows + nominal + local), "",
            ("**S4 remains open.** Each pad is the drain of an `sg13_hv_nmos` with grounded bulk. "
-           "The high pad voltage can reverse-bias the drain junction by up to 3.465 V at the "
-           "top of G135. That is above the 1.6 V "
-           "value in S4, and the spec holds S4 open for any HV junction above 1.6 V until a "
-           "decision record cites a qualified limit."), "",
+           "The maximum G135 AVCC setting is 3.465 V. Switching overshoot can raise the pad "
+           "voltage and drain junction reverse bias above AVCC. S4 stays open for HV junction "
+           "bias above 1.6 V until a decision record cites a qualified limit."), "",
            "## Method", "",
            ("Each lane contains the final 2:1 serializer stage, pre-driver, LV steering pair "
            "and open-drain HV cascodes. The lanes share a bias cell. Each pad has a 50 Ω "
@@ -611,9 +609,12 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         "transition in the PRBS interval, including the clock. The two legs have identical "
         "wiring, so this is the circuit's own asymmetry only."),
         (f"- **Solver.** The grid and NOM maximum step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. "
-        "Finer local checks change only the maximum transient step. Every verified unit’s "
-        f"executing host recorded the same ngspice init settings (`{'; '.join(run.SOLVER_INIT)}`). "
-        "A unit run with any other setting, or with none recorded, is an error. "
+        "Between the local decks for one unit only the maximum transient step changes. "
+        "Local runs use a copy of the harness system `spinit` and verify both that file and "
+        "the generated `.spiceinit`. Both backends require empty auxiliary input maps and "
+        f"klt's generated lines (`{'; '.join(run.SOLVER_INIT)}`). "
+        "Fleet workers do not attest their system `spinit`. Comparisons with fleet results "
+        "use matching decks but cannot establish identical startup settings across hosts. "
         "PSP103 through OSDI, `mos_<corner>` sections of `cornerMOSlv.lib` and "
         "`cornerMOShv.lib`."),
         ("- **Stimulus assumptions.** `clk_half` has 100 ps edges. Half-rate data changes 400 ps "

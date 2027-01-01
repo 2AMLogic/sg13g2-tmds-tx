@@ -80,6 +80,6 @@ that configuration and usage errors are reported before any model probe.
 
 The four-lane output path schematic in `design/` has its own bench: G135 at two
 pixel rates, two loads, and both extremes of bias and clock duty, run as
-`klt sim` deck lists on the batch fleet. It does not use `sim/harness/`, whose
-corner grid has one supply axis.
+`klt sim` deck lists on the batch fleet. It defines its own two-supply grid.
+Local runs share the harness's [empty ngspice system startup file](harness/ngspice-scripts/spinit).
 [Bench, grading rules and records](tx-drv/README.md)

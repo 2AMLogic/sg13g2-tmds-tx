@@ -133,9 +133,10 @@ path that produce `clk_half`; it has not been derived from a timing report.
 - **Safe operating area.** The hot-plug, unpowered and ramp cases of spec
   section 4.3 (O, H1 to H4) have not been run. The gate capacitors and the
   `AVCC`-powered bleed are design intent for those cases, not evidence.
-- **HV junctions.** The pad drains reverse-bias their junction to the
-  substrate by the pad voltage, up to 3.465 V. Spec section 4.2 leaves HV
-  junction bias above 1.6 V open, so this is open, not passed.
+- **HV junctions.** Each pad drain reverse-biases its junction to the grounded
+  substrate by the instantaneous pad voltage. The maximum G135 `AVCC` setting
+  is 3.465 V. Switching overshoot can take a pad above that supply. S4 remains
+  open for HV junction bias above 1.6 V under spec section 4.2.
 - **Mismatch.** No Monte Carlo has been run.
 - **ESD.** No ESD device is on the pads.
 - Everything that needs layout: extracted parasitics, routed intra-pair skew,

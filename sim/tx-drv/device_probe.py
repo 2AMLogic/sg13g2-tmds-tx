@@ -64,7 +64,7 @@ def main() -> int:
         "decks": [{"id": name, "deck": f"decks/{name}.spice", "timeout_s": 60}]}) + "\n")
     done = subprocess.run(["klt", "sim", str(request), "--backend", "local", "-o",
                            str(work / "out" / name), "--format", "json"],
-                          capture_output=True, text=True, check=False)
+                          capture_output=True, text=True, check=False, env=bench.local_env())
     if done.returncode:
         print(done.stdout[-2000:], done.stderr[-2000:], file=sys.stderr)
         return done.returncode

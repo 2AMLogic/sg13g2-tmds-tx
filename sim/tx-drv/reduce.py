@@ -222,7 +222,8 @@ def reduce_run(point: bench.Point, text: str, raw: bytes) -> dict:
     }
     result["bias"] = {k: r[k] for k in ("vcasc", "vbn", "vbl", "vrext")}
     names = [name for name, _, _ in bench.stress_probes()]
-    stress = {}
+    # The pad drain can overshoot AVCC between the settled-level windows.
+    stress = {"pad_max_v": max(max(wave) for wave in waves.values())}
     for key in ("casc_vds", "casc_vgd", "mid_max", "gate_max", "tail_max"):
         stress[key + "_v"] = max(r[n] for n in names if n.startswith(key))
     for key in ("mid_min", "gate_min", "tail_min"):

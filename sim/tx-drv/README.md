@@ -70,6 +70,16 @@ requests do not launch twice.
 set -e
 python3 sim/tx-drv/run.py plan
 python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
+python3 sim/tx-drv/run.py collect --workers 2
+```
+
+Check for 999 verified grid units, including 675 zero-load and 324 loaded
+units. If klt reports `batch_launch_credentials` on attach, use a host with
+the configured `batch-runner-submit` profile. Keep the existing IDs.
+Once the saved results have been checked, launch the remaining requests.
+
+```sh
+set -e
 python3 sim/tx-drv/run.py submit
 python3 sim/tx-drv/run.py fetch
 python3 sim/tx-drv/run.py nominal
@@ -127,6 +137,13 @@ request that already has a job. To relaunch a request, for example after its
 job failed, name it with `submit --only <request> ...` using names from
 `manifest.json`. Its earlier job id stays in `jobs.json` until the new launch
 is accepted. An empty `--only` is refused.
+
+Before the first launch, `submit` checks the manifest against the current
+grid and the planned netlist against the export in `design/netlist/`. It
+regenerates the selected decks and request JSON in memory and compares
+them with the planned files byte for byte. A missing or
+changed file stops the whole selection without rewriting the plan or job IDs.
+Use a fresh work directory after changing the design or stimulus.
 
 `fetch` downloads the jobs in `jobs.json` that have not been downloaded yet.
 To collect from another host, check out the same bench, run `plan` there and
@@ -207,12 +224,24 @@ agree on the output and netlist hashes, on the model files or worker PDK stamp,
 and on every other field both carry. A report from another run of the same deck
 is an error, even if its models are the pinned ones.
 
-The deck hash does not cover ngspice's init file, where one extra line such as
-`option reltol=0.01` changes the solution. klt records the init settings of the
-host that ran the simulator. They must be exactly the bench's own,
-`set num_threads=1`, for local and fleet units alike. Any other setting, or none
-recorded, is an error. The solver-step and local versus fleet comparisons
-therefore never mix settings. Each verified row lists them in `ngspice_init`.
+The deck hash does not cover ngspice startup. A single `option reltol=0.01`
+can change the fastest edge. The bench checks startup in three places.
+
+- On both backends, klt must report exactly `set num_threads=1` in the
+  executing host's generated lines. Each verified row lists them in
+  `ngspice_init`. These lines alone do not describe all the options ngspice read.
+- The deck needs no auxiliary inputs. Both `unit.json`'s `key.inputs` and
+  the report row's `input_sha256` must be empty objects. A staged
+  `.spiceinit` could otherwise append options after klt's generated lines.
+- For local NOM and corner checks, `SPICE_SCRIPTS` points to a private copy
+  of the harness's [empty system startup file](../harness/ngspice-scripts/spinit).
+  The collector checks that copy and the actual unit `.spiceinit` and records
+  `spinit_sha256`. Rerun any older local attempts that lack the copy.
+
+The fleet worker reports its generated lines but does not attest its system
+`spinit`. A local versus fleet comparison shows how the measurements agree
+for a byte-identical deck. It cannot establish identical system startup.
+Use the local UI/32 control for solver-step comparisons.
 
 The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
 `record.py` requires the model pins, bench code and design to match HEAD.
@@ -266,7 +295,8 @@ for the serializer never enters the measurements.
   evidence need the extracted macro.
 - No mismatch runs yet (spec section 2.3) and none of the section 4.3 SOA
   cases. The device-voltage monitors in the records are observations during
-  normal switching, not SOA results.
+  normal switching. `pad_max_v` is the highest sample over all eight pad
+  traces, including switching overshoot above AVCC. S4 remains open.
 - The encoders, the RTL serializer and the clock distribution are not in the
   bench, so its `P_VDD1V2` is a lower part of the block's.
 - Data and `clk_half` timing are assumed (100 ps edges, data 400 ps after the

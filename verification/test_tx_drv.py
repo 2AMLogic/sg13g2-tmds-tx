@@ -5,6 +5,7 @@ import datetime as dt
 import fcntl
 import json
 import multiprocessing
+import os
 import struct
 import sys
 import tempfile
@@ -116,16 +117,18 @@ def completed(work, point, request, text=None, attempt="001", job_id="job-a", ou
     (unit / "pads.raw").write_bytes(synthetic_raw(point, **changes))
     (unit / "scalars.txt").write_text(scalars(point) if text is None else text)
     key = {"deck": name, "engine": "ngspice", "deck_sha256": run.sha256(work / "decks" / name),
-           "includes": {bench.DUT_NETLIST: run.sha256(run.DUT)}, "outputs": list(bench.OUTPUTS)}
+           "inputs": {}, "includes": {bench.DUT_NETLIST: run.sha256(run.DUT)}, "outputs": list(bench.OUTPUTS)}
     result = {"id": point.unit_id, "status": "pass", "exit_code": 0, "timed_out": False,
               "deck": name, "deck_sha256": key["deck_sha256"], "missing_outputs": [],
               "outputs": list(bench.OUTPUTS), "stdout_sha256": "1" * 64}
     hashes = {f: run.sha256(unit / f) for f in bench.OUTPUTS}
     evidence = {"record_version": 1, "key": key, "result": result, "output_sha256": hashes}
-    row = {**result, "output_sha256": hashes, "include_sha256": key["includes"],
+    row = {**result, "output_sha256": hashes, "include_sha256": key["includes"], "input_sha256": {},
            "host_resolved_files": None}
     environment = {}
     if backend == "local":
+        (unit.parent / "spinit").write_bytes(bench.SPINIT.read_bytes())
+        (unit / ".spiceinit").write_text("set num_threads=1\n")
         environment["ngspice_init"] = INIT
         row["host_resolved_files"] = files
         evidence["result"] = row
@@ -151,6 +154,13 @@ def edit(path, change):
 
 def collect_one(work, point, request):
     return run.collect_point(work, point, request, run.attempts(work).get(request))
+
+
+def small_grid():
+    """Keep real plans and both load types without composing thousands of decks."""
+    groups = run.grid_requests()
+    points = [p for name in sorted(groups)[:6] for p in groups[name][:2]]
+    return patch.object(run, "grid_points", return_value=points)
 
 
 class Stimulus(unittest.TestCase):
@@ -314,6 +324,17 @@ class Reduction(unittest.TestCase):
             with self.subTest(bound=bound):
                 figures = reduce.worst(measure(point, **change))
                 self.assertEqual(reduce.grade(point, figures)[bound], "missed")
+
+    def test_pad_peak_includes_overshoot_outside_settled_windows(self):
+        point = bench.nominal(avcc=3.465)
+        t = bench.bit_start(point, 60) + 300e-12 + 0.25 * point.ui
+        spike = [(t - 1e-12, point.avcc), (t, 3.46723), (t + 1e-12, point.avcc)]
+        figures = reduce.worst(measure(point, extra={"v(tx0n)": spike}))
+        self.assertEqual(figures["pad_max_v"], 3.46723)
+        self.assertEqual(figures["e1_high_err_max_v"], 0.0)
+        table = record.stress_section([{"unit": point.unit_id, "status": "ok", **figures}])
+        self.assertIn("3.46723 V", table[2])
+        self.assertIn("S4 open", table[2])
 
     def test_median_is_weighted_by_time_including_flat_segments(self):
         # Uneven solver steps, with a spike that dominates the sample count.
@@ -591,10 +612,9 @@ class Execution(unittest.TestCase):
                     proc.assert_not_called()
 
     def test_submit_keeps_launched_jobs_until_a_new_launch_is_accepted(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, small_grid():
             work = Path(tmp)
-            with patch.object(run, "write_request"):
-                run.cmd_plan(SimpleNamespace(work=work))
+            run.cmd_plan(SimpleNamespace(work=work))
             planned = json.loads((work / "manifest.json").read_text())["requests"]
             old = {name: f"old-{name}" for name in planned[:4]}
             (work / "jobs.json").write_text(json.dumps(old))
@@ -630,6 +650,47 @@ class Execution(unittest.TestCase):
                 self.assertEqual(sorted(run.load_jobs(work)), planned)
                 self.assertEqual(submit(), 0)
                 self.assertEqual(tried, [])
+
+    def test_submit_checks_all_selected_files_before_any_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, small_grid(), patch.object(run, "launch", return_value=0) as launch:
+            work = Path(tmp)
+            args = SimpleNamespace(work=work, only=None, max_in_flight=2)
+            run.cmd_plan(args)
+            requests = run.grid_requests()
+            saved = {name: f"old-{name}" for name in sorted(requests)[:2]}
+            run.save_jobs(work, saved)
+            names = sorted(requests.keys() - saved.keys())
+            last = names[-1]
+            deck = work / "decks" / f"{requests[last][-1].deck_id}.spice"
+            stale = work / "different.spice"
+            stale.write_bytes(run.DUT.read_bytes() + b"* changed\n")
+            with patch.object(run, "DUT", stale), self.assertRaisesRegex(SystemExit, "netlist"):
+                run.cmd_submit(args)
+            manifest = work / "manifest.json"
+            original = manifest.read_bytes()
+            edit(manifest, lambda m: m.update(dut_netlist_sha256=run.sha256(stale)))
+            with self.assertRaisesRegex(SystemExit, "netlist"):
+                run.cmd_submit(args)
+            manifest.write_bytes(original)
+            for path in (work / "decks" / bench.DUT_NETLIST, deck, work / f"{last}.request.json"):
+                with self.subTest(file=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(b"changed")
+                    for args.only in (None, [names[0], last]):
+                        with self.assertRaises(SystemExit):
+                            run.cmd_submit(args)
+                    self.assertEqual(path.read_bytes(), b"changed")
+                    path.write_bytes(original)
+            deck.unlink()
+            with self.assertRaises(SystemExit):
+                run.cmd_submit(args)
+            self.assertFalse(deck.exists())
+            launch.assert_not_called()
+            self.assertEqual(run.load_jobs(work), saved)
+            # An unselected request needs no launch and is left alone.
+            args.only = [names[0]]
+            self.assertEqual(run.cmd_submit(args), 0)
+            launch.assert_called_once_with(work, names[0])
 
     @contextmanager
     def pending_submit(self, work, only, *, expect_contention=True):
@@ -670,11 +731,10 @@ class Execution(unittest.TestCase):
         self.assertEqual(writer.exitcode, 0)
 
     def test_fetch_reads_published_jobs_while_submit_holds_writer_lock(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, small_grid():
             work = Path(tmp)
             args = SimpleNamespace(work=work, only=None, jobs=None, max_in_flight=1)
-            with patch.object(run, "write_request"):
-                run.cmd_plan(args)
+            run.cmd_plan(args)
             a, b, *_ = json.loads((work / "manifest.json").read_text())["requests"]
             run.set_job(work, a, "ready")
             receipt = SimpleNamespace(returncode=0, stdout='{"status": "submitted", "job_id": "pending"}')
@@ -694,10 +754,9 @@ class Execution(unittest.TestCase):
                 {"status": "submitted", "job_id": f"new-{name}"}))
 
         for mode in ("default", "disjoint", "import"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp, small_grid():
                 work = Path(tmp)
-                with patch.object(run, "write_request"):
-                    run.cmd_plan(SimpleNamespace(work=work))
+                run.cmd_plan(SimpleNamespace(work=work))
                 a, b, *others = json.loads((work / "manifest.json").read_text())["requests"]
                 existing = {name: f"old-{name}" for name in others}
                 if mode == "default":
@@ -862,6 +921,65 @@ class Execution(unittest.TestCase):
                 self.assertEqual(list((work / "staging").iterdir()), [])
                 self.assertEqual(run.attempts(work)[request].job_id, saved)
                 self.assertEqual(collect_one(work, point, request)["status"], "ok")
+
+    def test_local_execution_isolates_and_preserves_system_startup(self):
+        point = next(p for p in run.grid_points() if not p.c_load)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            host = work / "spinit"
+            host.write_text("option reltol=0.01\n")
+
+            def klt(argv, *, env, **_):
+                startup = Path(env["SPICE_SCRIPTS"]) / "spinit"
+                self.assertEqual(startup.read_bytes(), bench.SPINIT.read_bytes())
+                self.assertTrue(all(line.startswith("*") for line in startup.read_text().splitlines()))
+                self.assertEqual(env["PDK_ROOT"], "test-pdk")
+                return SimpleNamespace(returncode=0)
+
+            with patch.dict(os.environ, SPICE_SCRIPTS=tmp, PDK_ROOT="test-pdk"), \
+                    patch.object(run.subprocess, "run", side_effect=klt):
+                for step in (None, 5):
+                    run.cmd_crosscheck(SimpleNamespace(work=work, unit=point.unit_id, max_step_ps=step))
+                    name = "xcheck_" + replace(point, max_step_ps=step).deck_id
+                    stored = work / "out" / name / "001" / "spinit"
+                    self.assertEqual(stored.read_bytes(), bench.SPINIT.read_bytes())
+            self.assertEqual(host.read_text(), "option reltol=0.01\n")
+
+    def test_legacy_or_changed_local_startup_is_unverified(self):
+        point = bench.nominal()
+        request = f"nom_{point.unit_id}"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            unit = completed(work, point, request)
+            get = partial(collect_one, work, point, request)
+            self.assertEqual(get()["spinit_sha256"], run.sha256(bench.SPINIT))
+            for path in (unit.parent / "spinit", unit / ".spiceinit"):
+                with self.subTest(name=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"option reltol=0.01\n")
+                    self.assertEqual(get()["status"], "error")
+                    path.unlink()
+                    self.assertEqual(get()["status"], "error")
+                    path.write_bytes(original)
+
+    def test_extra_executed_inputs_are_refused_even_with_clean_generated_init(self):
+        point = next(p for p in run.grid_points() if not p.c_load)
+        for request in (run.grid_request(point), f"xcheck_{point.deck_id}"):
+            with self.subTest(request=request), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                unit = completed(work, point, request)
+                get = partial(collect_one, work, point, request)
+                good = get()
+                self.assertEqual(good["status"], "ok")
+                self.assertEqual("spinit_sha256" in good, request.startswith("xcheck_"))
+                for key, row in (({}, {"a": "x"}), ({"b": "x"}, {}), (None, None),
+                                 ({".spiceinit": "x"}, {".spiceinit": "x"})):
+                    edit(unit / "unit.json", lambda d: d["key"].update(inputs=key))
+                    edit(unit.parent / "report.json", lambda d: d["units"][0].update(input_sha256=row))
+                    bad = get()
+                    self.assertEqual(bad["status"], "error")
+                    self.assertIn("inputs", bad["note"])
+                    self.assertNotIn("e2a_tr_min_s", bad)
 
     def test_the_same_deck_under_other_ngspice_settings_is_never_graded(self):
         grid = next(p for p in run.grid_points() if not p.c_load)
@@ -1143,13 +1261,14 @@ class Execution(unittest.TestCase):
                 row, job = record_now()
                 self.assertEqual((row["status"], job), ("missing", None))
 
-    def test_record_refuses_uncommitted_model_pins(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            pins = repo / run.MODEL_PINS_PATH.relative_to(run.REPO)
-            pins.parent.mkdir(parents=True)
-            pins.write_bytes(run.MODEL_PINS_PATH.read_bytes())
-            with patch.object(record, "REPO", repo):
+    def test_record_refuses_uncommitted_model_pins_or_system_startup(self):
+        for source in (run.MODEL_PINS_PATH, bench.SPINIT):
+            with self.subTest(source=source.name), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(record, "REPO", Path(tmp)):
+                repo = Path(tmp)
+                pins = repo / source.relative_to(run.REPO)
+                pins.parent.mkdir(parents=True)
+                pins.write_bytes(source.read_bytes())
                 record.git("init", "-q")
                 record.git("add", str(pins))
                 record.git("-c", "user.name=test", "-c", "user.email=test@example.org",
@@ -1158,7 +1277,7 @@ class Execution(unittest.TestCase):
                 work.mkdir()
                 with patch.object(run, "write_request"):
                     run.cmd_plan(SimpleNamespace(work=work))
-                pins.write_text(json.dumps({**run.MODEL_PINS, "cornerMOSlv.lib": "0" * 64}))
+                pins.write_text("changed")
                 with self.assertRaisesRegex(SystemExit, "uncommitted"):
                     record.write_record(work, dt.datetime.now(dt.timezone.utc), repo / "records")
                 record.git("add", str(pins))
@@ -1207,6 +1326,7 @@ class Execution(unittest.TestCase):
             self.assertEqual([r["max_step_ps"] for r in local], ["", "10", "5"])
             self.assertEqual([r["missed"] for r in local], ["", "", "E2b_min"])
             text = md.read_text()
+            self.assertIn("Fleet workers do not attest their system `spinit`", text)
             self.assertIn(f"crosscheck {point.unit_id} --max-step-ps 5", text)
             self.assertIn("| 5 ps | E2(b) fall | 60.00 ps | -15.00 ps | E2b_min |", text)
 
