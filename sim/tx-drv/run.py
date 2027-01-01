@@ -99,7 +99,6 @@ def write_request(work: Path, name: str, points: list[bench.Point], backend: str
                "options": {"timeout_s": UNIT_TIMEOUT_S, "threads_per_worker": 1}}
     if backend == "batch":
         request["batch"] = {"capacity_wait_s": 600, "job_timeout_s": JOB_TIMEOUT_S}
-        request["models"]["pdk_expect"] = {"stamp_sha256": PDK_STAMP_SHA256}
     path = work / f"{name}.request.json"
     path.write_text(json.dumps(request, indent=1) + "\n")
     return path
@@ -293,7 +292,11 @@ def verify_models(report: dict, unit: dict, backend: str) -> None:
     """Require the executed models to be the PDK release the spec pins.
 
     A fleet worker stamps its PDK install. A local report has no stamp, so the
-    hashes of the files the run loaded are its evidence. Hashes that are
+    hashes of the files the run loaded are its evidence. klt's own verdict
+    compares the worker with the submitting host. `not_comparable` there says
+    only that this host has no stamp of the same kind, and the worker's stamp is
+    still compared with the pin here. Any other verdict but `match` is refused.
+    Per-file hashes that are
     present must match on either backend. The OSDI files are compiled after
     installation, so the release does not pin them.
     """
@@ -301,9 +304,12 @@ def verify_models(report: dict, unit: dict, backend: str) -> None:
         worker = report["environment"]["remote"]["worker_environment"]
         pdk = worker["pdk"]
         found = (pdk["variant"], pdk["install"]["version"], pdk["stamp_sha256"],
-                 pdk["stamp_scope"], pdk["models_staged"], worker["pdk_stamp_comparison"]["status"])
-        if found != (bench.PDK_VARIANT, PDK_VERSION, PDK_STAMP_SHA256, "executed", False, "match"):
-            raise reduce.RunError(f"worker models are not {bench.PDK_VARIANT} {PDK_VERSION}: {found}")
+                 pdk["stamp_scope"], pdk["models_staged"])
+        verdict = worker["pdk_stamp_comparison"]["status"]
+        if (found != (bench.PDK_VARIANT, PDK_VERSION, PDK_STAMP_SHA256, "executed", False)
+                or verdict not in ("match", "not_comparable")):
+            raise reduce.RunError(
+                f"worker models are not {bench.PDK_VARIANT} {PDK_VERSION}: {found}, {verdict}")
     files = unit.get("host_resolved_files")
     if files is None and backend == "batch":
         return      # the runner predates per-file hashes

@@ -600,7 +600,10 @@ class Execution(unittest.TestCase):
                 "other release": lambda d: worker(d)["pdk"].update(
                     install={"version": "0.2.0"}, stamp_text="store:0.2.0", stamp_sha256="0" * 64),
                 "stamp mismatch": lambda d: worker(d)["pdk_stamp_comparison"].update(status="mismatch"),
-                "not comparable": lambda d: worker(d)["pdk_stamp_comparison"].update(status="not_comparable"),
+                "no verdict": lambda d: worker(d).pop("pdk_stamp_comparison"),
+                "other stamp, no verdict possible": lambda d: (
+                    worker(d)["pdk"].update(stamp_sha256="0" * 64),
+                    worker(d)["pdk_stamp_comparison"].update(status="not_comparable")),
                 "staged models": lambda d: worker(d)["pdk"].update(models_staged=True),
                 "image scope": lambda d: worker(d)["pdk"].update(stamp_scope="image"),
                 "no worker": lambda d: remote(d).pop("worker_environment"),
@@ -629,6 +632,7 @@ class Execution(unittest.TestCase):
                     self.assertNotIn("missed", row)
                     record.fleet_summary(chosen, [request])
             data = json.loads(good)
+            worker(data)["pdk_stamp_comparison"] = {"status": "not_comparable", "reason": "scheme_differs"}
             data["units"][0]["host_resolved_files"] = MODEL_FILES
             path.write_text(json.dumps(data))
             self.assertEqual(collect_one(work, point, request)["status"], "ok")

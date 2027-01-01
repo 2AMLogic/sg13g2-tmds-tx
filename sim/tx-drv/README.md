@@ -119,8 +119,8 @@ current revision. The reducer reads only the two declared outputs,
 the completion record. Console logs and scratch CSVs supply no measurements.
 
 The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
-A fleet result needs the worker's own PDK stamp for that release and a
-matching comparison against the stamp pinned in the request. A local result
+A fleet result needs the worker's own PDK stamp to be the one for that
+release, and is refused if klt reports a stamp mismatch. A local result
 needs the SHA-256 of every library it loaded to equal `models-v0.3.0.json`.
 A fleet report that lists file hashes must pass that check too. The OSDI
 files are compiled after installation, so the record lists their hashes but
