@@ -1,4 +1,4 @@
-"""DVI 1.0 §3.3, one complete lane with a phase-locked 10:1 bit clock."""
+"""DVI 1.0 §3.2.2, Figure 3-5, one lane with a phase-locked 10:1 bit clock."""
 
 from collections import deque
 

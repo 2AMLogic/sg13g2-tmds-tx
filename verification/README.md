@@ -11,8 +11,9 @@ python -m pip install -r verification/requirements.txt
 make -C verification
 ```
 
-The Python reference follows DVI 1.0 §3.3. It forms the XOR/XNOR chain one
-bit at a time and counts ones minus zeros in the complete transmitted word.
+The Python reference follows [DVI 1.0 §3.2.2, Figure 3-5](https://glenwing.github.io/docs/DVI-1.0.pdf#page=29).
+It forms the XOR/XNOR chain one bit at a time and counts ones minus zeros
+in the complete transmitted word.
 Every byte enters with disparity 0, −8 and +8. The bench also checks all
 four control symbols, the first active pixel after blanking, and a stream
 of 256 consecutive active pixels. It compares the encoder output and signed

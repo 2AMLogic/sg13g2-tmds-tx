@@ -238,8 +238,8 @@ Already on `main`, from the harness and encoder bring-up (#2), as recorded in
 [`verification/records/20261230-e157f67.md`](../../verification/records/20261230-e157f67.md):
 
 - a cocotb + Icarus functional regression of the pinned encoder and serializer
-  RTL against an independent Python reference of DVI 1.0 §3.3 (no timing
-  closure);
+  RTL against an independent Python reference of DVI 1.0 §3.2.2, Figure 3-5
+  (no timing closure);
 - an SG13G2 ngspice/OSDI transient of an `sg13_hv_nmos` pair into 50 Ω to
   `AVCC`, with an ideal 10 mA tail and ideal gate pulses, over 45 PVT points.
 
