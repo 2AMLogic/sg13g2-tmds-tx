@@ -1,24 +1,13 @@
-"""Turn one bench run's text output into the section 3 figures.
-
-Input is the ngspice stdout of a deck from `bench.compose`: `R` scalar lines,
-one `D` (lane delay) and `T` (threshold reference levels) line per lane, an
-`L` line per bit (mean, minimum and maximum of each pad over the central 20 %
-of the bit) and an `E` line per bit boundary that carries a transition.
-
-Settled level. Spec E1 takes the median of the central 20 % of the bit. The
-deck reports that window's time average, minimum and maximum for each pad.
-The figures graded here use the average; `reference.py` recomputes the NOM
-runs with the true median from the saved waveforms, and the record states the
-measured difference. The median also lies between the window minimum and
-maximum, so every E1 figure is reported a second time from whichever extreme
-is worse (`*_cons_v`). A bound that the average meets and the extreme does not
-is graded `marginal`, never `met`: the median is not resolved there.
-"""
+"""Grade a verified pair of scalar measurements and pad waveforms."""
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
+from itertools import pairwise
+from statistics import fmean
 
 import bench
+from waveform import RunError, read_raw
 
 TARGETS = {
     # proposed spec section 3 targets (not ratified limits)
@@ -34,134 +23,190 @@ TARGETS = {
 }
 
 
-class RunError(ValueError):
-    """The run did not produce a complete, finite set of measurements."""
-
-
-def parse(text: str) -> dict:
-    out = {"R": {}, "D": {}, "T": {}, "L": {}, "E": {}, "done": False}
-    for line in text.splitlines():
-        words = line.split()
-        if not words:
-            continue
-        tag = words[0]
+def parse_scalars(point: bench.Point, text: str) -> dict[str, float]:
+    lines = text.splitlines()
+    if not lines or lines[0] != f"UNIT {point.unit_id}" or lines[-1] != "DONE":
+        raise RunError("wrong unit or incomplete scalar measurements")
+    required = {"ivdd", "iavcc", "irext", "ipin", "vcasc", "vbn", "vbl", "vrext"}
+    required.update(f"pterm_{n}{s}" for n in bench.LANES for s in "pn")
+    required.update(name for name, _, _ in bench.stress_probes())
+    result = {}
+    for line in lines[1:-1]:
         try:
-            if tag == "R" and len(words) == 3:
-                out["R"][words[1]] = float(words[2])
-            elif tag == "D" and len(words) == 3:
-                out["D"][words[1]] = float(words[2])
-            elif tag == "T" and len(words) == 8:
-                out["T"][words[1]] = [float(x) for x in words[2:]]
-            elif tag == "L" and len(words) == 9:
-                out["L"][(words[1], int(float(words[2])))] = [float(x) for x in words[3:]]
-            elif tag == "E" and len(words) == 9:
-                out["E"][(words[1], int(float(words[2])))] = [float(x) for x in words[3:]]
-            elif tag == "DONE":
-                out["done"] = True
-        except ValueError:
+            tag, name, number = line.split()
+            value = float(number)
+        except ValueError as exc:
+            raise RunError(f"malformed scalar: {line[:80]}") from exc
+        if tag != "R" or name not in required or not math.isfinite(value) or value == -999:
+            raise RunError(f"invalid or duplicate measurement: {line[:80]}")
+        required.remove(name)
+        result[name] = value
+    if required:
+        raise RunError(f"missing measurements: {sorted(required)}")
+    return result
+
+
+def _window(time, wave, start, end):
+    """Clip the piecewise-linear waveform, including both interpolated endpoints."""
+    def at(i, t):
+        x, y = time[i - 1], wave[i - 1]
+        return y + (wave[i] - y) * ((t - x) / (time[i] - x))
+
+    i, j = bisect_right(time, start), bisect_right(time, end)
+    if not i or j >= len(time):
+        raise RunError("measurement window outside transient")
+    return [start, *time[i:j], end], [at(i, start), *wave[i:j], at(j, end)]
+
+
+def time_median(times: list[float], values: list[float]) -> float:
+    """Invert duration below a voltage on the piecewise-linear trace.
+
+    Each sloping segment contributes uniform duration between its endpoints.
+    A flat segment contributes its entire duration at a single voltage. Between
+    consecutive voltage knots the cumulative duration is linear.
+    """
+    half = (times[-1] - times[0]) / 2
+    segments = [(min(a, b), max(a, b), t1 - t0)
+                for t0, t1, a, b in zip(times, times[1:], values, values[1:])]
+    previous, elapsed = min(values), 0.0
+    for v in sorted(set(values)):
+        below = flat = 0.0
+        for lo, hi, duration in segments:
+            if lo == hi == v:
+                flat += duration
+            elif hi <= v:
+                below += duration
+            elif lo < v:
+                below += duration * (v - lo) / (hi - lo)
+        if below >= half:
+            return previous + (v - previous) * (half - elapsed) / (below - elapsed)
+        if below + flat >= half:
+            return v
+        previous, elapsed = v, below + flat
+    raise RunError("cannot find median of settled window")
+
+
+def _crossing(trace, threshold, before, after, where) -> float | None:
+    """Require the commanded polarity and exactly one crossing per transition."""
+    time, wave = trace
+    if ((wave[0] > threshold) != before or (wave[-1] > threshold) != after):
+        raise RunError(f"{where}: incorrect polarity or missing crossing")
+    found = None
+    for i, (a, b) in enumerate(pairwise(wave)):
+        if (a > threshold) == (b > threshold):
             continue
+        if before == after or found is not None:
+            raise RunError(f"{where}: unexpected crossing")
+        found = time[i] + (time[i + 1] - time[i]) * (threshold - a) / (b - a)
+    return found
+
+
+def _settled_levels(point, bits, starts, time, p, n):
+    """Measure lane levels and retain the two sets of threshold references."""
+    first, split, last = bench.FIRST_BIT, bench.LEVEL_REF_BITS, len(starts) - 1
+    # (a) established plateaus. (b) Every E1 bit, including a change after a run.
+    levels = {"a": [[], []], "b": [[], []]}
+    high_err, low_drop, d_one, d_zero = [], [], [], []
+    high_cons, low_cons, one_cons, zero_cons = [], [], [], []
+    window = 0.0
+    for k in range(first, last):
+        if bits[k - 1] != bits[k - 2] or (k < split and bits[k] != bits[k - 1]):
+            continue
+        width = starts[k + 1] - starts[k]
+        a, b = starts[k] + 0.4 * width, starts[k] + 0.6 * width
+        tp, vp = _window(time, p, a, b)
+        _, vn = _window(time, n, a, b)
+        vd = [x - y for x, y in zip(vp, vn)]
+        lp, ln, ld = (time_median(tp, wave) for wave in (vp, vn, vd))
+        levels["a" if k < split else "b"][bits[k]].append((lp, ln, ld))
+        if k < split:
+            continue
+        hi, lo = (lp, ln) if bits[k] else (ln, lp)
+        high_err.append(hi - point.avcc)
+        low_drop.append(point.avcc - lo)
+        (d_one if bits[k] else d_zero).append(ld)
+        # Keep the full window extrema as a separate settling diagnostic.
+        high, low = (vp, vn) if bits[k] else (vn, vp)
+        window = max(window, max(high) - min(high), max(low) - min(low))
+        high_cons.extend((min(high) - point.avcc, max(high) - point.avcc))
+        low_cons.extend((point.avcc - max(low), point.avcc - min(low)))
+        (one_cons if bits[k] else zero_cons).append((min(vd), max(vd)))
+
+    if any(not polarity for pair in levels.values() for polarity in pair):
+        raise RunError("missing qualifying bits of both polarities")
+    out = {
+        "e1_high_err_min_v": min(high_err), "e1_high_err_max_v": max(high_err),
+        "e1_low_drop_min_v": min(low_drop), "e1_low_drop_max_v": max(low_drop),
+        "e1_diff_pp_min_v": min(d_one) - max(d_zero),
+        "e1_diff_pp_max_v": max(d_one) - min(d_zero),
+        "e1_high_err_min_cons_v": min(high_cons), "e1_high_err_max_cons_v": max(high_cons),
+        "e1_low_drop_min_cons_v": min(low_cons), "e1_low_drop_max_cons_v": max(low_cons),
+        "e1_diff_pp_min_cons_v": min(v[0] for v in one_cons) - max(v[1] for v in zero_cons),
+        "e1_diff_pp_max_cons_v": max(v[1] for v in one_cons) - min(v[0] for v in zero_cons),
+        "level_window_v": window,
+    }
+    return out, levels
+
+
+def _lane(point, lane, time, waves):
+    p, n = waves[f"v(tx{lane}p)"], waves[f"v(tx{lane}n)"]
+    d = [a - b for a, b in zip(p, n)]
+    bits = bench.lane_bits(lane, point.prbs_periods)
+    first, split, last = bench.FIRST_BIT, bench.LEVEL_REF_BITS, bench.last_bit(point)
+    ref = bench.bit_start(point, first)
+    delay = _crossing(_window(time, d, ref - 0.3 * point.ui, ref + 0.9 * point.ui),
+                      0.0, bits[first - 1], bits[first], f"lane {lane} delay") - ref
+    starts = [bench.bit_start(point, k) + delay for k in range(last + 1)]
+    out, levels = _settled_levels(point, bits, starts, time, p, n)
+    out["delay_s"] = delay
+    skews, clock = [], {}
+    for group, start, end in (("a", first, split), ("b", split, last)):
+        zeros, ones = levels[group]
+        pl, nh, dlo = map(fmean, zip(*zeros))
+        ph, nl, dhi = map(fmean, zip(*ones))
+        if not (ph > pl and nh > nl and dlo < 0 < dhi and math.isfinite(dhi - dlo)):
+            raise RunError(f"lane {lane}: invalid settled levels in E2({group})")
+        if group == "b":
+            out["threshold_ref_spread_v"] = max(
+                abs(v - ref) for values, ref in ((ones, dhi), (zeros, dlo)) for _, _, v in values)
+        edges = {"tr": [], "tf": []}
+        for k in range(start, end):
+            before, after = bits[k - 1], bits[k]
+            where = f"lane {lane} bit {k}"
+            a, b = (starts[k - 1] + starts[k]) / 2, (starts[k] + starts[k + 1]) / 2
+            diff = _window(time, d, a, b)
+            cp = _crossing(_window(time, p, a, b), (pl + ph) / 2, before, after, where)
+            cn = _crossing(_window(time, n, a, b), (nl + nh) / 2, 1 - before, 1 - after, where)
+            c2, _, c8 = [_crossing(diff, dlo + f * (dhi - dlo), before, after, where)
+                         for f in (0.2, 0.5, 0.8)]
+            if lane == "c":
+                zero = _crossing(diff, 0.0, before, after, where)
+                if zero is not None:
+                    clock[k] = zero
+            if before == after:
+                continue
+            edges["tr" if after else "tf"].append(abs(c8 - c2))
+            if group == "b":
+                skews.append(abs(cp - cn))
+        for name, durations in edges.items():
+            out[f"e2{group}_{name}_min_s"] = min(durations)
+            out[f"e2{group}_{name}_max_s"] = max(durations)
+    out["e3_skew_max_s"] = max(skews)
+    if lane == "c":
+        duties = [(clock[k + 5] - t) / (clock[k + 10] - t)
+                  for k, t in clock.items() if bits[k] and k + 10 in clock]
+        out["r2_duty_min"], out["r2_duty_max"] = min(duties), max(duties)
     return out
 
 
-def _finite(values) -> bool:
-    return all(math.isfinite(v) for v in values)
-
-
-def reduce_run(point: bench.Point, text: str) -> dict:
-    """All figures for one run. Raises RunError when the run is not usable."""
-    data = parse(text)
-    if not data["done"]:
-        raise RunError("the deck did not reach its end (no convergence or killed)")
-    first, last = bench.FIRST_BIT, bench.last_bit(point)
-    ui, avcc = point.ui, point.avcc
-    result: dict = {"lanes": {}}
-    missing = [name for name in ("ivdd", "iavcc", "irext", "ipin") if name not in data["R"]]
-    if missing or not _finite(data["R"].values()) or -999 in data["R"].values():
-        raise RunError(f"scalar measurements missing or not finite: {missing}")
-
-    for lane in bench.LANES:
-        bits = bench.lane_bits(lane, point.prbs_periods)
-        if lane not in data["D"] or lane not in data["T"]:
-            raise RunError(f"lane {lane}: delay or reference levels missing")
-        delay = data["D"][lane]
-        if not (math.isfinite(delay) and -0.3 * ui < delay < 0.9 * ui):
-            raise RunError(f"lane {lane}: reference edge not found")
-        levels = {}
-        for k in range(first, last):
-            row = data["L"].get((lane, k))
-            if row is None or not _finite(row):
-                raise RunError(f"lane {lane}: level of bit {k} missing")
-            levels[k] = row
-        # E1: every bit that follows a run of at least two equal bits
-        high_err, low_drop, d_one, d_zero, window = [], [], [], [], 0.0
-        high_cons, low_cons, one_cons, zero_cons = [], [], [], []
-        for k in range(first + 2, last):
-            if bits[k - 1] != bits[k - 2]:
-                continue
-            ap, np_, xp, an, nn, xn = levels[k]
-            window = max(window, xp - np_, xn - nn)
-            hi, lo = ((ap, np_, xp), (an, nn, xn)) if bits[k] else ((an, nn, xn), (ap, np_, xp))
-            high_err.append(hi[0] - avcc)
-            low_drop.append(avcc - lo[0])
-            high_cons += [hi[1] - avcc, hi[2] - avcc]
-            low_cons += [avcc - lo[2], avcc - lo[1]]
-            (d_one if bits[k] else d_zero).append(ap - an)
-            (one_cons if bits[k] else zero_cons).append((np_ - xn, xp - nn))
-        if not d_one or not d_zero:
-            raise RunError(f"lane {lane}: no qualifying bits of both values")
-        pp_min, pp_max = min(d_one) - max(d_zero), max(d_one) - min(d_zero)
-        pp_min_cons = min(lo for lo, _ in one_cons) - max(hi for _, hi in zero_cons)
-        pp_max_cons = max(hi for _, hi in one_cons) - min(lo for lo, _ in zero_cons)
-        dlo, dhi = data["T"][lane][0], data["T"][lane][1]
-        # how far any graded bit's differential level is from the threshold reference
-        ref_spread = max(max(abs(v - dhi) for v in d_one), max(abs(v - dlo) for v in d_zero))
-        # edges
-        rise, fall, skew, glitch = {"a": [], "b": []}, {"a": [], "b": []}, [], 0.0
-        crossings = {}
-        for k in range(first, last):
-            if bits[k] == bits[k - 1]:
-                continue
-            row = data["E"].get((lane, k))
-            if row is None or not _finite(row) or min(row) < -0.5:
-                raise RunError(f"lane {lane}: transition at bit {k} not measured")
-            r2, r5, r8, rp, rn, rl = row
-            group = "a" if (lane == "c" or k <= bench.LEVEL_REF_BITS) else "b"
-            (rise if bits[k] else fall)[group].append(abs(r8 - r2))
-            if lane == "c":      # the clock lane's pattern is both its (a) and (b) stimulus
-                (rise if bits[k] else fall)["b"].append(abs(r8 - r2))
-            if lane == "c" or k > bench.LEVEL_REF_BITS:
-                skew.append(abs(rp - rn))
-            glitch = max(glitch, abs(rl - r5))
-            crossings[k] = bench.bit_start(point, k) + delay + r5
-        lane_out = {
-            "delay_s": delay,
-            "e1_high_err_min_v": min(high_err), "e1_high_err_max_v": max(high_err),
-            "e1_low_drop_min_v": min(low_drop), "e1_low_drop_max_v": max(low_drop),
-            "e1_diff_pp_min_v": pp_min, "e1_diff_pp_max_v": pp_max,
-            "e1_high_err_min_cons_v": min(high_cons), "e1_high_err_max_cons_v": max(high_cons),
-            "e1_low_drop_min_cons_v": min(low_cons), "e1_low_drop_max_cons_v": max(low_cons),
-            "e1_diff_pp_min_cons_v": pp_min_cons, "e1_diff_pp_max_cons_v": pp_max_cons,
-            "level_window_v": window, "threshold_ref_spread_v": ref_spread,
-            "e3_skew_max_s": max(skew), "recross_max_s": glitch,
-        }
-        for group in "ab":
-            for name, values in (("tr", rise[group]), ("tf", fall[group])):
-                lane_out[f"e2{group}_{name}_min_s"] = min(values) if values else None
-                lane_out[f"e2{group}_{name}_max_s"] = max(values) if values else None
-        if lane == "c":
-            ups = sorted(t for k, t in crossings.items() if bits[k] == 1)
-            downs = sorted(t for k, t in crossings.items() if bits[k] == 0)
-            duties = []
-            for up, nxt in zip(ups, ups[1:]):
-                down = next((d for d in downs if up < d < nxt), None)
-                if down is not None:
-                    duties.append((down - up) / (nxt - up))
-            if not duties:
-                raise RunError("clock lane: no complete period")
-            lane_out["r2_duty_min"], lane_out["r2_duty_max"] = min(duties), max(duties)
-        result["lanes"][lane] = lane_out
-
-    r = data["R"]
+def reduce_run(point: bench.Point, text: str, raw: bytes) -> dict:
+    """Measure one complete transient. A failed measurement invalidates the unit."""
+    r = parse_scalars(point, text)
+    time, waves = read_raw(point, raw)
+    try:
+        result = {"lanes": {lane: _lane(point, lane, time, waves) for lane in bench.LANES}}
+    except OverflowError as exc:
+        raise RunError("overflow computing lane levels") from exc
     p_vdd = point.vdd * -r["ivdd"]
     p_avcc = point.avcc * -r["iavcc"]
     p_term = sum(r[f"pterm_{n}{s}"] for n in bench.LANES for s in "pn")
@@ -180,42 +225,27 @@ def reduce_run(point: bench.Point, text: str) -> dict:
     for key in ("mid_min", "gate_min", "tail_min"):
         stress[key + "_v"] = min(r[n] for n in names if n.startswith(key))
     result["stress"] = stress
+    for group in (*result["lanes"].values(), result["power"], result["bias"], stress):
+        if not all(map(math.isfinite, group.values())):
+            raise RunError("nonfinite reduced measurement")
     return result
 
 
 def worst(result: dict) -> dict:
     """Per-run figures over all lanes, in the units the records print."""
     lanes = result["lanes"]
-    data = [lanes[n] for n in ("0", "1", "2")]
-    every = list(lanes.values())
-
-    def span(key, rows, fn):
-        values = [row[key] for row in rows if row.get(key) is not None]
-        return fn(values) if values else None
-
-    out = {
-        "e1_low_drop_min_v": span("e1_low_drop_min_v", every, min),
-        "e1_low_drop_max_v": span("e1_low_drop_max_v", every, max),
-        "e1_high_err_min_v": span("e1_high_err_min_v", every, min),
-        "e1_high_err_max_v": span("e1_high_err_max_v", every, max),
-        "e1_diff_pp_min_v": span("e1_diff_pp_min_v", every, min),
-        "e1_diff_pp_max_v": span("e1_diff_pp_max_v", every, max),
-        "e1_low_drop_min_cons_v": span("e1_low_drop_min_cons_v", every, min),
-        "e1_low_drop_max_cons_v": span("e1_low_drop_max_cons_v", every, max),
-        "e1_high_err_min_cons_v": span("e1_high_err_min_cons_v", every, min),
-        "e1_high_err_max_cons_v": span("e1_high_err_max_cons_v", every, max),
-        "e1_diff_pp_min_cons_v": span("e1_diff_pp_min_cons_v", every, min),
-        "e1_diff_pp_max_cons_v": span("e1_diff_pp_max_cons_v", every, max),
-        "e3_skew_max_s": span("e3_skew_max_s", every, max),
-        "r2_duty_min": lanes["c"]["r2_duty_min"], "r2_duty_max": lanes["c"]["r2_duty_max"],
-        "level_window_v": span("level_window_v", every, max),
-        "threshold_ref_spread_v": span("threshold_ref_spread_v", every, max),
-        "recross_max_s": span("recross_max_s", every, max),
-    }
-    for group in "ab":
-        for name in ("tr", "tf"):
-            out[f"e2{group}_{name}_min_s"] = span(f"e2{group}_{name}_min_s", every, min)
-            out[f"e2{group}_{name}_max_s"] = span(f"e2{group}_{name}_max_s", every, max)
+    out = {"r2_duty_min": lanes["c"]["r2_duty_min"], "r2_duty_max": lanes["c"]["r2_duty_max"]}
+    for key in ("level_window_v", "threshold_ref_spread_v", "e3_skew_max_s"):
+        out[key] = max(row[key] for row in lanes.values())
+    for bound, pick in (("min", min), ("max", max)):
+        for stem in ("low_drop", "high_err", "diff_pp"):
+            for suffix in ("v", "cons_v"):
+                key = f"e1_{stem}_{bound}_{suffix}"
+                out[key] = pick(row[key] for row in lanes.values())
+        for group in "ab":
+            for edge in ("tr", "tf"):
+                key = f"e2{group}_{edge}_{bound}_s"
+                out[key] = pick(row[key] for row in lanes.values())
     out.update(result["power"])
     out.update(result["stress"])
     out.update(result["bias"])

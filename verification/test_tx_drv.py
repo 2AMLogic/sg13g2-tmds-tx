@@ -1,41 +1,106 @@
 """Checks on the tx-drv bench composer, its reduction and the independent reference."""
 
-import math
+import bisect
+import datetime as dt
+import json
 import struct
 import sys
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "sim" / "tx-drv"))
 
-import bench  # noqa: E402
-import record  # noqa: E402
-import reduce  # noqa: E402
-import reference  # noqa: E402
-import run  # noqa: E402
+import bench
+import record
+import reduce
+import reference
+import run
 
 
-def ideal_output(point, swing=0.5, edge=150e-12, skew=20e-12, delay=300e-12, droop=0.0):
-    """stdout text an ideal driver would produce: trapezoid edges, flat levels."""
-    lines = ["R ivdd -0.001", "R iavcc -0.0405", "R irext 0.00025", "R ipin 0.0005",
-             "R vcasc 1.88", "R vbn 0.43", "R vbl 0.79", "R vrext 1.05"]
+def scalars(point):
+    lines = [f"UNIT {point.unit_id}", "R ivdd -0.001", "R iavcc -0.0405",
+             "R irext 0.00025", "R ipin 0.0005", "R vcasc 1.88", "R vbn 0.43",
+             "R vbl 0.79", "R vrext 1.05"]
     lines += [f"R pterm_{n}{s} 0.0025" for n in bench.LANES for s in "pn"]
     lines += [f"R {name} 1.0" for name, _, _ in bench.stress_probes()]
-    hi, lo = point.avcc, point.avcc - swing
+    return "\n".join(lines + ["DONE", ""])
+
+
+def synthetic_raw(point, swing=0.5, edge=150e-12, skew=20e-12, delay=300e-12,
+                  droop=0.0, reference_swing=None, edges=None, skews=None, extra=None):
+    """Build piecewise-linear pad traces with independent edge and skew overrides."""
+    traces = {}
     for lane in bench.LANES:
         bits = bench.lane_bits(lane, point.prbs_periods)
-        lines.append(f"D {lane} {delay}")
-        lines.append(f"T {lane} {-swing} {swing} {lo} {hi} {lo} {hi}")
-        for k in range(bench.FIRST_BIT, bench.last_bit(point)):
-            p, n = (hi - droop, lo) if bits[k] else (lo, hi - droop)
-            lines.append(f"L {lane} {k} {p} {p} {p} {n} {n} {n}")
-            if bits[k] != bits[k - 1]:
-                # V_d crosses 20/50/80 % symmetrically about the boundary; V- lags V+
-                lines.append(f"E {lane} {k} {-0.3 * edge} 0 {0.3 * edge} {-skew / 2} {skew / 2} 0")
-    lines.append("DONE")
-    return "\n".join(lines) + "\n"
+        for side in "pn":
+            name = f"v(tx{lane}{side})"
+
+            def level(k, bits=bits, side=side):
+                amplitude = reference_swing if k < 50 and reference_swing else swing
+                high = bool(bits[k]) == (side == "p")
+                return point.avcc - (droop if high else amplitude)
+
+            knots = [(0.0, level(0))]
+            for k in range(1, len(bits)):
+                if level(k) == level(k - 1):
+                    continue
+                width = (edges or {}).get((lane, k), edge)
+                offset = (skews or {}).get((lane, k), skew) * (-0.5 if side == "p" else 0.5)
+                center = bench.bit_start(point, k) + delay + offset
+                knots += [(center - width / 2, level(k - 1)), (center + width / 2, level(k))]
+            knots.extend((extra or {}).get(name, []))
+            knots.append((bench.t_stop(point), level(len(bits) - 1)))
+            traces[name] = sorted(knots)
+    time = sorted({t for knots in traces.values() for t, _ in knots})
+    columns = [time]
+    for knots in traces.values():
+        ts, vs = zip(*knots)
+        column = []
+        for t in time:
+            j = bisect.bisect_left(ts, t)
+            if t == ts[j]:
+                column.append(vs[j])
+            else:
+                f = (t - ts[j - 1]) / (ts[j] - ts[j - 1])
+                column.append(vs[j - 1] + (vs[j] - vs[j - 1]) * f)
+        columns.append(column)
+    names = ["time", *traces]
+    header = ("Title: synthetic\nPlotname: Transient Analysis\nFlags: real\n"
+              f"No. Variables: {len(names)}\nNo. Points: {len(time)}\nVariables:\n")
+    header += "".join(f"\t{i}\t{name}\tvoltage\n" for i, name in enumerate(names))
+    return header.encode() + b"Binary:\n" + b"".join(struct.pack("<9d", *row) for row in zip(*columns))
+
+
+def measure(point, **changes):
+    return reduce.reduce_run(point, scalars(point), synthetic_raw(point, **changes))
+
+
+def completed(work, point, request, text=None, **changes):
+    """A klt unit.json and request report with the same execution identities."""
+    backend = "batch" if request == run.grid_request(point) else "local"
+    run.write_request(work, request, [point], backend)
+    unit = run.unit_dir(work, point, request)
+    unit.mkdir(parents=True, exist_ok=True)
+    name = f"{point.unit_id}.spice"
+    (unit / "pads.raw").write_bytes(synthetic_raw(point, **changes))
+    (unit / "scalars.txt").write_text(scalars(point) if text is None else text)
+    key = {"deck": name, "engine": "ngspice", "deck_sha256": run.sha256(work / "decks" / name),
+           "includes": {bench.DUT_NETLIST: run.sha256(run.DUT)}, "outputs": list(bench.OUTPUTS)}
+    result = {"id": point.unit_id, "status": "pass", "exit_code": 0, "timed_out": False,
+              "deck": name, "deck_sha256": key["deck_sha256"], "missing_outputs": [],
+              "outputs": list(bench.OUTPUTS)}
+    evidence = {"record_version": 1, "key": key, "result": result,
+                "output_sha256": {f: run.sha256(unit / f) for f in bench.OUTPUTS}}
+    (unit / "unit.json").write_text(json.dumps(evidence))
+    report = unit.parent / "report.json"
+    units = json.loads(report.read_text())["units"] if report.exists() else []
+    report.write_text(json.dumps({"backend": backend, "units": units + [result]}))
+    return unit
 
 
 class Stimulus(unittest.TestCase):
@@ -76,12 +141,40 @@ class Stimulus(unittest.TestCase):
             self.assertLess(stop, bench.t_stop(point))
 
 
+    def test_even_period_count_keeps_final_transition(self):
+        point = bench.nominal(prbs_periods=10)
+        self.assertEqual(bench.last_bit(point), 1320)
+        for lane in "12":
+            bits = bench.lane_bits(lane, point.prbs_periods)
+            self.assertNotEqual(bits[1318], bits[1319])
+
+
 class Grid(unittest.TestCase):
+    def test_grid_power_spans_127_characters_for_every_loaded_condition(self):
+        grid = run.grid_points()
+        self.assertEqual(len({run.grid_request(p) for p in grid}), 48)
+        for p in grid:
+            if p.c_load:
+                a, b = bench.power_window(p)
+                self.assertAlmostEqual((b - a) / p.ui, 1270, places=6)
+                self.assertLess(b, bench.t_stop(p))
+            else:
+                self.assertEqual(p.prbs_periods, 1)
+
     def test_g135_is_the_full_factorial_and_holds_nom(self):
         points = bench.g135()
         self.assertEqual(len(points), 135)
         self.assertEqual(len(set(points)), 135)
         self.assertIn(("tt", 27.0, 1.20, 3.300), points)
+
+    def test_loaded_deck_uses_the_full_window_for_each_power_measurement(self):
+        point = run.grid_points()[0]
+        start, end = bench.power_window(point)
+        deck = bench.compose(point)
+        measurements = [line for line in deck.splitlines() if line.startswith("meas tran q avg")]
+        self.assertEqual(len(measurements), 16)
+        for line in measurements:
+            self.assertTrue(line.endswith(f"from={start:.12e} to={end:.12e}"))
 
     def test_grid_crosses_rates_loads_and_both_extremes(self):
         points = run.grid_points()
@@ -111,6 +204,8 @@ class Deck(unittest.TestCase):
         self.assertEqual(deck.count("$PDK_ROOT/ihp-sg13g2/"), 4)
         self.assertEqual(deck.count("Rt") - deck.count("Rtc"), 6)
         self.assertIn("Rt0p t0p tx0p 50", deck)
+        self.assertIn("write pads.raw", deck)
+        self.assertIn('echo "DONE" >> scalars.txt', deck)
 
     def test_loaded_deck_has_one_capacitor_per_pad(self):
         deck = bench.compose(bench.nominal())
@@ -121,13 +216,13 @@ class Deck(unittest.TestCase):
 class Reduction(unittest.TestCase):
     def test_ideal_driver_reduces_to_its_own_figures(self):
         point = bench.nominal()
-        figures = reduce.worst(reduce.reduce_run(point, ideal_output(point)))
+        figures = reduce.worst(measure(point))
         self.assertAlmostEqual(figures["e1_low_drop_min_v"], 0.5)
         self.assertAlmostEqual(figures["e1_high_err_max_v"], 0.0)
         self.assertAlmostEqual(figures["e1_diff_pp_min_v"], 1.0)
-        self.assertAlmostEqual(figures["e2a_tr_max_s"], 0.6 * 150e-12)
-        self.assertAlmostEqual(figures["e2b_tf_min_s"], 0.6 * 150e-12)
-        self.assertAlmostEqual(figures["e3_skew_max_s"], 20e-12)
+        self.assertAlmostEqual(figures["e2a_tr_max_s"], 90e-12, delta=1e-15)
+        self.assertAlmostEqual(figures["e2b_tf_min_s"], 90e-12, delta=1e-15)
+        self.assertAlmostEqual(figures["e3_skew_max_s"], 20e-12, delta=1e-15)
         self.assertAlmostEqual(figures["r2_duty_min"], 0.5)
         self.assertAlmostEqual(figures["p_total_w"], 1.2 * 0.001 + 3.3 * 0.0405)
         self.assertAlmostEqual(figures["p_on_die_w"], figures["p_total_w"] - 0.02)
@@ -136,110 +231,270 @@ class Reduction(unittest.TestCase):
     def test_each_target_is_graded_missed_when_broken(self):
         point = bench.nominal()
         cases = {
-            "E1_low": dict(swing=0.62), "E1_high": dict(droop=0.02),
-            "E2a_min": dict(edge=100e-12), "E2b_max": dict(edge=1000e-12),
-            "E3": dict(skew=210e-12),
+            "E1_low": {"swing": 0.62}, "E1_high": {"droop": 0.02},
+            "E2a_min": {"edge": 100e-12}, "E2b_max": {"edge": 1000e-12},
+            "E3": {"skew": 210e-12},
         }
         for bound, change in cases.items():
             with self.subTest(bound=bound):
-                figures = reduce.worst(reduce.reduce_run(point, ideal_output(point, **change)))
+                figures = reduce.worst(measure(point, **change))
                 self.assertEqual(reduce.grade(point, figures)[bound], "missed")
 
-    def test_window_extreme_beyond_a_limit_is_marginal_not_met(self):
+    def test_median_is_weighted_by_time_including_flat_segments(self):
+        # Uneven solver steps, with a spike that dominates the sample count.
+        self.assertEqual(reduce.time_median([0, 6, 7, 8, 9, 10], [2, 2, 4, 5, 4, 3]), 2)
+        self.assertAlmostEqual(reduce.time_median([0, 2, 10], [0, 4, 0]), 2)
+        self.assertAlmostEqual(reduce.time_median([0, 1, 2, 10], [0, 1, 2, 10]), 5)
+
+    def test_median_grades_a_window_whose_average_would_miss(self):
         point = bench.nominal()
-        text = ideal_output(point)
-        # widen one high-level window so its minimum is 12 mV low, average unchanged
-        target = next(line for line in text.splitlines() if line.startswith("L 0 60 "))
-        words = target.split()
-        high = 3 if float(words[3]) > 3.0 else 6
-        words[high + 1] = str(float(words[high]) - 0.012)
-        figures = reduce.worst(reduce.reduce_run(point, text.replace(target, " ".join(words))))
+        # Lane 0 is low at bit 60, with a triangular dip on its high pad.
+        t = bench.bit_start(point, 60) + 300e-12 + point.ui / 2
+        avcc = point.avcc
+        pulse = [(t - 0.04 * point.ui, avcc), (t, avcc - 0.08), (t + 0.04 * point.ui, avcc)]
+        figures = reduce.worst(measure(point, extra={"v(tx0n)": pulse}))
+        self.assertAlmostEqual(figures["e1_high_err_min_v"], 0.0, places=10)
+        self.assertAlmostEqual(figures["e1_high_err_min_cons_v"], -0.08, places=10)
         self.assertEqual(reduce.grade(point, figures)["E1_high"], "marginal")
+
+    def test_differential_level_is_the_median_of_the_difference(self):
+        point = bench.nominal()
+        t = bench.bit_start(point, 60) + 300e-12 + point.ui / 2
+
+        # Two disjoint pulses occupy 30% each. Only Vd moves for most of the window.
+        def pulse(start, level, change):
+            return [(t + (start + offset) * point.ui, level + delta) for offset, delta in
+                    ((-0.001, 0), (0, change), (0.06, change), (0.061, 0))]
+
+        extra = {"v(tx0p)": pulse(-0.08, 2.8, 0.005), "v(tx0n)": pulse(0.02, 3.3, -0.005)}
+        raw = synthetic_raw(point, extra=extra)
+        result = reduce.reduce_run(point, scalars(point), raw)
+        for lanes in (result["lanes"], reference.figures(point, raw)):
+            self.assertAlmostEqual(lanes["0"]["e1_diff_pp_min_v"], 0.995)
+            self.assertAlmostEqual(lanes["0"]["e1_low_drop_min_v"], 0.5)
+            self.assertAlmostEqual(lanes["0"]["e1_high_err_min_v"], 0)
+
+    def test_different_worst_edges_on_clock_in_each_interval(self):
+        point = bench.nominal()
+        changes = {("c", 10): 500e-12, ("c", 50): 300e-12,
+                   ("c", 15): 200e-12, ("c", 55): 400e-12}
+        raw = synthetic_raw(point, edges=changes, skews={("c", 10): 180e-12})
+        result = reduce.reduce_run(point, scalars(point), raw)
+        for lanes in (result["lanes"], reference.figures(point, raw)):
+            clock = lanes["c"]
+            for key, ps in (("e2a_tf_max_s", 300), ("e2b_tf_max_s", 180),
+                            ("e2a_tr_max_s", 120), ("e2b_tr_max_s", 240), ("e3_skew_max_s", 20)):
+                self.assertAlmostEqual(clock[key], ps * 1e-12, delta=1e-15)
+
+    def test_first_and_last_prbs_boundaries_are_graded(self):
+        point = bench.nominal(prbs_periods=10)
+        raw = synthetic_raw(point, skews={("2", 50): 400e-12, ("1", 1319): 350e-12},
+                            edges={("2", 1319): 600e-12})
+        result = reduce.reduce_run(point, scalars(point), raw)
+        self.assertEqual(reduce.grade(point, reduce.worst(result))["E3"], "missed")
+        for lanes in (result["lanes"], reference.figures(point, raw)):
+            self.assertAlmostEqual(lanes["2"]["e3_skew_max_s"], 400e-12, delta=1e-15)
+            self.assertAlmostEqual(lanes["1"]["e3_skew_max_s"], 350e-12, delta=1e-15)
+            self.assertAlmostEqual(lanes["2"]["e2b_tf_max_s"], 360e-12, delta=1e-15)
+
+    def test_prbs_thresholds_come_from_qualifying_prbs_levels(self):
+        point = bench.nominal()
+        # PRBS settled swing is smaller. A reference threshold would widen every edge.
+        raw = synthetic_raw(point, reference_swing=0.55, swing=0.45, edge=300e-12, skew=0)
+        result = reduce.reduce_run(point, scalars(point), raw)
+        for lanes in (result["lanes"], reference.figures(point, raw)):
+            for lane in bench.LANES:
+                self.assertAlmostEqual(lanes[lane]["e1_low_drop_max_v"], 0.45)
+                self.assertAlmostEqual(lanes[lane]["e2a_tr_min_s"], 180e-12, delta=1e-15)
+                self.assertAlmostEqual(lanes[lane]["e2b_tf_max_s"], 180e-12, delta=1e-15)
 
     def test_zero_load_run_grades_only_the_lower_edge_bound(self):
         point = bench.nominal(c_load=0.0)
-        verdict = reduce.grade(point, reduce.worst(reduce.reduce_run(point, ideal_output(point))))
-        self.assertEqual(sorted(verdict), ["E2a_min", "E2b_min"])
+        self.assertEqual(sorted(reduce.grade(point, reduce.worst(measure(point)))),
+                         ["E2a_min", "E2b_min"])
 
     def test_skew_limit_is_200ps_at_74mhz_and_0p15ui_at_25mhz(self):
         slow = bench.nominal(25.0)
-        figures = reduce.worst(reduce.reduce_run(slow, ideal_output(slow, skew=590e-12)))
-        self.assertEqual(reduce.grade(slow, figures)["E3"], "met")
-        figures = reduce.worst(reduce.reduce_run(slow, ideal_output(slow, skew=610e-12)))
-        self.assertEqual(reduce.grade(slow, figures)["E3"], "missed")
+        for skew, expected in ((590, "met"), (610, "missed")):
+            figures = reduce.worst(measure(slow, skew=skew * 1e-12))
+            self.assertEqual(reduce.grade(slow, figures)["E3"], expected)
+
+    def test_unexpected_20ps_pulse_at_repeated_bit_is_an_error(self):
+        point = bench.nominal()
+        t = bench.bit_start(point, 60) + 300e-12
+        glitch = [(t - 20e-12, 2.8), (t, 3.3), (t + 20e-12, 2.8)]
+        with self.assertRaisesRegex(reduce.RunError, "lane 0 bit 60: unexpected crossing"):
+            measure(point, extra={"v(tx0p)": glitch})
+
+    def test_recrossing_within_a_commanded_edge_is_an_error(self):
+        point = bench.nominal()
+        t = bench.bit_start(point, 50) + 300e-12
+        recross = [(t - 20e-12, 3.3), (t + 20e-12, 2.8)]
+        with self.assertRaisesRegex(reduce.RunError, "lane 2 bit 50: unexpected crossing"):
+            measure(point, extra={"v(tx2p)": recross})
 
     def test_incomplete_runs_are_errors(self):
         point = bench.nominal()
-        text = ideal_output(point)
+        text, raw = scalars(point), synthetic_raw(point)
         broken = {
             "no end marker": text.replace("DONE\n", ""),
-            "missing level": "\n".join(l for l in text.splitlines() if not l.startswith("L 1 70 ")),
-            "missing edge": "\n".join(l for l in text.splitlines() if not l.startswith("E 2 ")),
-            "failed crossing": text.replace("E c 15 ", "E c 15 -1.0 ", 1),
+            "missing termination": text.replace("R pterm_0p 0.0025\n", ""),
+            "missing bias": text.replace("R vbn 0.43\n", ""),
+            "missing stress": text.replace("R tail_max_0 1.0\n", ""),
             "failed scalar": text.replace("R ivdd -0.001", "R ivdd -999"),
             "nonfinite": text.replace("R iavcc -0.0405", "R iavcc nan"),
+            "overflow in power": text.replace("R iavcc -0.0405", "R iavcc -1e308"),
+            "invalid threshold": text.replace("DONE", "T 0 nan 1 2 3 4 5\nDONE"),
+            "duplicate": text.replace("DONE", "R ivdd 0.0\nDONE"),
         }
         for case, bad in broken.items():
-            with self.subTest(case=case):
-                with self.assertRaises(reduce.RunError):
-                    reduce.reduce_run(point, bad)
+            with self.subTest(case=case), self.assertRaises(reduce.RunError):
+                reduce.reduce_run(point, bad, raw)
+        for bad in (raw[:-1], raw[:-8] + struct.pack("<d", float("nan")),
+                    raw.replace(b"v(tx0p)", b"v(tx1p)"), raw.replace(b"Binary:", b"ASCII:")):
+            with self.assertRaises(reduce.RunError):
+                reduce.reduce_run(point, text, bad)
 
 
 class Reference(unittest.TestCase):
-    """The waveform checker against a waveform with a known answer."""
-
-    def synthetic_raw(self, point, path, swing, edge, skew, delay):
-        hi, lo = point.avcc, point.avcc - swing
-        step = point.ui / 400
-        count = int(bench.t_stop(point) / step)
-        time = [i * step for i in range(count)]
-        names = ["time"] + [f"v(tx{n}{s})" for n in bench.LANES for s in "pn"]
-        columns = [time]
-        for lane in bench.LANES:
-            bits = bench.lane_bits(lane, point.prbs_periods)
-            starts = [bench.bit_start(point, k) + delay for k in range(len(bits))]
-
-            def wave(shift, invert):
-                out, k = [], 0
-                for t in time:
-                    while k + 1 < len(bits) and t >= starts[k + 1] + shift + edge / 2:
-                        k += 1
-                    value = float(bits[k])
-                    if k + 1 < len(bits) and bits[k + 1] != bits[k]:
-                        frac = (t - (starts[k + 1] + shift - edge / 2)) / edge
-                        if frac > 0:
-                            value = bits[k] + (bits[k + 1] - bits[k]) * min(frac, 1.0)
-                    if invert:
-                        value = 1.0 - value
-                    out.append(lo + swing * value)
-                return out
-
-            columns += [wave(-skew / 2, False), wave(skew / 2, True)]
-        header = ("Title: synthetic\nPlotname: Transient Analysis\nFlags: real\n"
-                  f"No. Variables: {len(names)}\nNo. Points: {count}\nVariables:\n")
-        header += "".join(f"\t{i}\t{name}\tvoltage\n" for i, name in enumerate(names))
-        with open(path, "wb") as handle:
-            handle.write(header.encode() + b"Binary:\n")
-            for row in zip(*columns):
-                handle.write(struct.pack(f"<{len(row)}d", *row))
-
     def test_reference_recovers_known_levels_edges_and_skew(self):
         point = bench.nominal(25.0)
-        swing, edge, skew, delay = 0.5, 400e-12, 60e-12, 250e-12
-        with tempfile.TemporaryDirectory() as directory:
-            raw = Path(directory) / "pads.raw"
-            self.synthetic_raw(point, raw, swing, edge, skew, delay)
-            lanes = reference.figures(point, raw)
-        for lane, got in lanes.items():
+        raw = synthetic_raw(point, edge=400e-12, skew=60e-12, delay=250e-12)
+        for lane, got in reference.figures(point, raw).items():
             with self.subTest(lane=lane):
-                self.assertAlmostEqual(got["e1_low_drop_min_v"], swing, places=6)
-                self.assertAlmostEqual(got["e1_high_err_max_v"], 0.0, places=6)
-                self.assertAlmostEqual(got["e1_diff_pp_min_v"], 2 * swing, places=6)
-                self.assertAlmostEqual(got["e3_skew_max_s"], skew, delta=1e-12)
-                self.assertAlmostEqual(got["delay_s"], delay, delta=1e-12)
-                # V_d of two skewed trapezoids: 20-80 % spans 0.6 of (edge + skew)
-                self.assertLess(abs(got["edge_max_s"] - 0.6 * (edge + skew)), 0.1 * edge)
-                self.assertTrue(math.isfinite(got["edge_min_s"]))
+                self.assertAlmostEqual(got["e1_low_drop_min_v"], 0.5)
+                self.assertAlmostEqual(got["e1_high_err_max_v"], 0.0)
+                self.assertAlmostEqual(got["e1_diff_pp_min_v"], 1.0)
+                self.assertAlmostEqual(got["e3_skew_max_s"], 60e-12, delta=1e-15)
+                self.assertAlmostEqual(got["delay_s"], 250e-12, delta=1e-15)
+                for key in ("e2a_tr_min_s", "e2b_tf_max_s"):
+                    self.assertAlmostEqual(got[key], 240e-12, delta=1e-15)
+
+    def test_comparison_cannot_hide_errors_behind_combined_extrema(self):
+        point = bench.nominal()
+        raw = synthetic_raw(point, edges={("0", 10): 500e-12, ("0", 20): 600e-12})
+        result = reduce.reduce_run(point, scalars(point), raw)
+        result["lanes"]["0"]["e2b_tr_max_s"] += 7e-12
+        result["lanes"]["0"]["e2a_tr_min_s"] += 4e-12
+        diff = reference.compare(point, result, raw)
+        self.assertAlmostEqual(diff["e2a_s"], 4e-12, delta=1e-15)
+        self.assertAlmostEqual(diff["e2b_s"], 7e-12, delta=1e-15)
+
+
+class Execution(unittest.TestCase):
+    def setUp(self):
+        printing = patch.object(run, "print", create=True)
+        printing.start()
+        self.addCleanup(printing.stop)
+
+    def test_both_backends_require_the_executed_deck_netlist_and_success(self):
+        for point in (run.grid_points()[0], bench.nominal()):
+            request = f"nom_{point.unit_id}" if point.is_nom else run.grid_request(point)
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                unit = completed(work, point, request)
+                get = partial(run.collect_point, work, point, request)
+
+                row = get()
+                self.assertEqual(row["status"], "ok")
+                self.assertEqual(row["netlist_sha256"], run.sha256(run.DUT))
+                self.assertEqual(row["pads_sha256"], run.sha256(unit / "pads.raw"))
+                for section, field, bad in (
+                        ("key", "includes", {bench.DUT_NETLIST: "wrong"}),
+                        ("key", "deck_sha256", "old"),
+                        ("result", "deck_sha256", "old"),
+                        ("result", "status", "timeout"),
+                        ("result", "exit_code", 1),
+                        ("result", "timed_out", True),
+                        ("result", "id", "another_unit"),
+                        ("result", "missing_outputs", ["pads.raw"])):
+                    with self.subTest(request=request, section=section, field=field):
+                        path = unit / "unit.json"
+                        original = path.read_text()
+                        evidence = json.loads(original)
+                        evidence[section][field] = bad
+                        path.write_text(json.dumps(evidence))
+                        row = get()
+                        self.assertEqual(row["status"], "error")
+                        self.assertNotIn("missed", row)
+                        path.write_text(original)
+                for path in (unit / "unit.json", unit / "pads.raw", unit / "scalars.txt",
+                             unit.parent / "report.json", work / "decks" / bench.DUT_NETLIST,
+                             work / "decks" / f"{point.unit_id}.spice"):
+                    with self.subTest(request=request, path=path.name):
+                        old = path.read_bytes()
+                        path.write_bytes(b"stale")
+                        self.assertEqual(get()["status"], "error")
+                        path.write_bytes(old)
+                report = unit.parent / "report.json"
+                data = json.loads(report.read_text())
+                data["units"][0]["timed_out"] = True
+                report.write_text(json.dumps(data))
+                self.assertEqual(get()["status"], "error")
+
+    def test_stdout_alone_never_supplies_a_result(self):
+        point = bench.nominal()
+        request = f"nom_{point.unit_id}"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            unit = run.unit_dir(work, point, request)
+            unit.mkdir(parents=True)
+            (unit / "stdout.bin").write_text(scalars(point))
+            self.assertEqual(run.collect_point(work, point, request)["status"], "error")
+
+    def test_replan_and_failed_retry_preserve_but_isolate_old_results(self):
+        point = bench.nominal()
+        request = f"nom_{point.unit_id}"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            completed(work, point, request)
+            with self.assertRaises(SystemExit):
+                run.cmd_plan(SimpleNamespace(work=work))
+            with patch.object(run.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as proc:
+                self.assertEqual(run.execute(work, request, "local"), 1)
+                self.assertNotIn("--portable-paths", proc.call_args.args[0])
+            self.assertEqual(run.collect_point(work, point, request)["status"], "missing")
+            self.assertEqual(len(list(work.glob("previous-*/*/*/unit.json"))), 1)
+
+    def test_batch_requests_stay_on_fleet_and_wait_for_capacity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch.object(run.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as proc:
+                run.execute(work, "one", "batch")
+            args = proc.call_args.args[0]
+            self.assertEqual(args[args.index("--backend") + 1], "batch")
+            self.assertEqual(args[args.index("--wait-for-capacity") + 1], "600")
+            self.assertNotIn("--batch-set", args)
+
+    def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
+        point, nom = run.grid_points()[0], bench.nominal()
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            when = dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+            with patch.object(run, "grid_points", return_value=[point]), \
+                    patch.object(run, "nominal_points", return_value=[nom]), \
+                    patch.object(record, "git", side_effect=lambda cmd, *args: "a" * 40 if cmd == "rev-parse" else ""):
+                run.cmd_plan(SimpleNamespace(work=work))
+                grid = completed(work, point, run.grid_request(point))
+                local = completed(work, nom, f"nom_{nom.unit_id}")
+                run.cmd_collect(SimpleNamespace(work=work))
+                first = record.write_record(work, when, work / "records")
+                self.assertIn("1 of 1 planned fleet units returned a verified result", first.read_text())
+                self.assertIn("Fleet at 74.25 MHz", first.read_text())
+                self.assertEqual(record.load_csv(first.with_suffix("") / "nominal.csv")[0]["unit"], nom.unit_id)
+                when += dt.timedelta(seconds=1)
+                (grid / "pads.raw").write_bytes(b"other waveform")
+                (local / "unit.json").write_text("{}")
+                (work / "nominal.csv").write_text("unit,status\nstale,ok\n")
+                md = record.write_record(work, when, work / "records", supersedes=first.stem)
+                self.assertIn(f"Supersedes [{first.stem}]", md.read_text())
+                for name in ("points", "nominal"):
+                    rows = record.load_csv(md.with_suffix("") / f"{name}.csv")
+                    self.assertEqual([row["status"] for row in rows], ["error"])
+                    self.assertNotIn("missed", rows[0])
+                self.assertIn("No verified fleet result", md.read_text())
+                with self.assertRaises(SystemExit):
+                    record.write_record(work, when, work / "records")
 
 
 class Record(unittest.TestCase):
@@ -247,16 +502,14 @@ class Record(unittest.TestCase):
 
     def rows(self):
         points = [p for p in run.grid_points() if p.cond_id == "f74p25_c1p5p_blo_dlo"]
-        outputs = {0: ideal_output(points[0]),
-                   1: ideal_output(points[1], swing=0.3),                 # misses E1
-                   2: ideal_output(points[2]).replace("DONE\n", "")}      # killed run
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            for index, text in outputs.items():
-                unit = run.unit_dir(work, points[index], points[index].cond_id)
-                unit.mkdir(parents=True)
-                (unit / "stdout.bin").write_text(text)
-            rows = [run.collect_point(work, point, point.cond_id) for point in points]
+            request = run.grid_request(points[0])
+            completed(work, points[0], request)
+            completed(work, points[1], request, swing=0.3)
+            bad = scalars(points[2]).replace("R pterm_0p 0.0025\n", "")
+            completed(work, points[2], request, text=bad)
+            rows = [run.collect_point(work, point, run.grid_request(point)) for point in points]
             run.write_csv(work / "points.csv", rows)
             return points, record.load_csv(work / "points.csv")
 
@@ -269,7 +522,17 @@ class Record(unittest.TestCase):
             self.assertEqual(sum(tally.values()), len(points))
             self.assertEqual(tally["no result"], len(points) - 2)
         table = record.condition_table(rows, {})
-        self.assertIn("| 135 | 2 | 1 | 132 | 1 |", table[2])
+        self.assertIn("pterm_0p", rows[2]["note"])
+        self.assertIn("| 27 | 2 | 1 | 24 | 1 |", table[2])
+        self.assertEqual(int(rows[0]["averaged_bits"]), 1270)
+        self.assertAlmostEqual(float(rows[0]["p_avcc_w"]), points[0].avcc * 0.0405)
+        self.assertAlmostEqual(float(rows[0]["p_vdd1v2_w"]), points[0].vdd * 0.001)
+        power = "\n".join(record.power_section([], rows))
+        self.assertIn("over 127 characters", power)
+        self.assertIn("p_termination_w", power)
+        rows[0]["averaged_bits"] = "127"
+        with self.assertRaises(ValueError):
+            record.power_section([], rows)
         self.assertIn("no report returned", table[2])
 
     def test_a_missed_bound_is_printed_as_missed_with_its_worst_unit(self):

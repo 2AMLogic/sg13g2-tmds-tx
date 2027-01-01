@@ -2,9 +2,9 @@
 
 The deck holds the exported netlist of design/tmds_tx_drv.sch, the far-end
 terminations and loads, ideal sources standing in for the RTL serializer
-(`ser[1:0]`, `clk_half`) and a `.control` block that reduces the transient to
-per-bit settled levels and per-edge crossing times. `reduce.py` turns those
-tables into the E1, E2, E3 and R2-duty figures of spec section 3.
+(`ser[1:0]`, `clk_half`) and a `.control` block that saves the pad waveforms
+and measures power and stress. `reduce.py` turns these outputs into the E1,
+E2, E3 and R2-duty figures of spec section 3.
 
 Model files are named through `$PDK_ROOT`, which `klt sim` resolves on the
 host that runs the deck, so one deck runs unchanged locally and on the fleet.
@@ -44,6 +44,8 @@ T_CQ = 0.4e-9           # ser[1:0] changes this long after a rising edge
 T_EDGE = 0.1e-9         # 0-100 % edge of the ideal clk_half and ser sources
 LEVEL_REF_BITS = 50     # zeros, ones, zeros, ones, zeros: 10 UI each
 PRBS_BITS = 127
+POWER_PERIODS = 10       # 127 characters at ten bits per character
+OUTPUTS = ("pads.raw", "scalars.txt")
 PRBS_OFFSETS = {"0": 0, "1": 41, "2": 83}   # each data lane starts elsewhere
 FIRST_BIT = 10          # bit 10 opens the first ones plateau
 
@@ -148,7 +150,7 @@ def n_bits(point: Point) -> int:
 
 def last_bit(point: Point) -> int:
     """One past the last bit the reduction reads."""
-    return n_bits(point) - 3
+    return LEVEL_REF_BITS + PRBS_BITS * point.prbs_periods
 
 
 def t_stop(point: Point) -> float:
@@ -159,12 +161,6 @@ def power_window(point: Point) -> tuple[float, float]:
     """Whole PRBS periods: bits LEVEL_REF_BITS .. LEVEL_REF_BITS + 127 * periods."""
     return (bit_start(point, LEVEL_REF_BITS),
             bit_start(point, LEVEL_REF_BITS + PRBS_BITS * point.prbs_periods))
-
-
-def settled_run_bits(bits: list[int], value: int, point: Point) -> list[int]:
-    """Bits of `value` that are at least the third of a run: threshold references."""
-    return [k for k in range(FIRST_BIT, last_bit(point))
-            if bits[k] == bits[k - 1] == bits[k - 2] == value][:6]
 
 
 def stress_probes() -> list[tuple[str, str, str]]:
@@ -195,127 +191,43 @@ def max_step(point: Point) -> float:
     return point.ui * TMAX_UI_FRACTION
 
 
-def control_block(point: Point, raw: str | None = None) -> list[str]:
-    """The reduction: lane delay, per-bit levels, per-boundary crossing times."""
-    ui, period, duty = point.ui, 2.0 * point.ui, DUTY[point.duty]
-    first, last = FIRST_BIT, last_bit(point)
-    tmax = max_step(point)
+def control_block(point: Point) -> list[str]:
+    """Save both inputs to the reduction as hashed klt unit outputs."""
     p0, p1 = power_window(point)
-    window = f"from={p0:.6e} to={p1:.6e}"
+    window = f"from={p0:.12e} to={p1:.12e}"
+    pads = " ".join(f"v(tx{n}{s})" for n in LANES for s in "pn")
     lines = [
         ".control",
         f"pre_osdi {OSDI}/psp103.osdi",
         f"pre_osdi {OSDI}/psp103_nqs.osdi",
-        "set numdgt=9", "set noaskquit", "set num_threads=1",
-        f"tran {ui / 50:.4e} {t_stop(point):.6e} 0 {tmax:.4e}",
+        "set numdgt=9", "set noaskquit", "set num_threads=1", "set filetype=binary",
+        f"tran {point.ui / 50:.4e} {t_stop(point):.12e} 0 {max_step(point):.4e}",
+        f"write pads.raw {pads}",
+        f'echo "UNIT {point.unit_id}" > scalars.txt',
     ]
-    if raw:
-        pads = " ".join(f"v(tx{n}{s})" for n in LANES for s in "pn")
-        lines.append(f"write {raw} {pads}")
-    lines += [
-        f"let ui = {ui:.9e}", f"let per = {period:.9e}", f"let duty = {duty:.6f}",
-        f"let t0 = {T_CK0 + period:.9e}",
-    ]
-    # power at the section 5 boundary, averaged over whole PRBS periods
+
+    def measure(name, command):
+        lines.extend(["let q = -999", f"meas tran q {command}",
+                      f'echo "R {name} $&q" >> scalars.txt'])
+
     for name, source in (("ivdd", "vvdd"), ("iavcc", "vavcc"), ("irext", "vrx"), ("ipin", "vpin")):
-        lines += ["let q = -999", f"meas tran q avg i({source}) {window}",
-                  f"echo \"R {name} $&q\""]
+        measure(name, f"avg i({source}) {window}")
     for n in LANES:
         for s in "pn":
-            lines += [
-                f"let pq = i(vt{n}{s}) * i(vt{n}{s}) * {R_TERM:g}",
-                "let q = -999", f"meas tran q avg pq {window}",
-                f"echo \"R pterm_{n}{s} $&q\"",
-            ]
+            lines.append(f"let pq = i(vt{n}{s}) * i(vt{n}{s}) * {R_TERM:g}")
+            measure(f"pterm_{n}{s}", f"avg pq {window}")
     for name, expr in (("vcasc", "v(xdut.vcasc)"), ("vbn", "v(xdut.vbn)"),
                        ("vbl", "v(xdut.vbl)"), ("vrext", "v(rext)")):
-        lines += ["let q = -999", f"meas tran q avg {expr} {window}",
-                  f"echo \"R {name} $&q\""]
-    w0 = bit_start(point, first)
+        measure(name, f"avg {expr} {window}")
+    w0 = bit_start(point, FIRST_BIT)
     for name, kind, expr in stress_probes():
-        lines += [f"let pq = {expr}", "let q = -999",
-                  f"meas tran q {kind} pq from={w0:.6e} to={t_stop(point):.6e}",
-                  f"echo \"R {name} $&q\""]
-    for n in LANES:
-        bits = lane_bits(n, point.prbs_periods)
-        ref_edge = next(k for k in range(first, len(bits)) if bits[k] != bits[k - 1])
-        t_ref = bit_start(point, ref_edge)
-        lines += [
-            f"let vd = v(tx{n}p) - v(tx{n}n)",
-            "let tx = -1",
-            f"meas tran tx when vd=0 cross=1 from={t_ref - 0.3 * ui:.6e} to={t_ref + 0.9 * ui:.6e}",
-            f"let td = tx - {t_ref:.9e}",
-            f"echo \"D {n} $&td\"",
-            f"let k = {first}",
-            f"while k < {last}",
-            "  let odd = k - 2 * floor(k / 2)",
-            "  let ts = t0 + floor(k / 2) * per + odd * duty * per + td",
-            "  let w = (1 - odd) * duty * per + odd * (1 - duty) * per",
-            "  let ta = ts + 0.4 * w",
-            "  let tb = ts + 0.6 * w",
-        ]
-        for s in "pn":
-            lines += [
-                f"  meas tran a{s} avg v(tx{n}{s}) from=$&ta to=$&tb",
-                f"  meas tran n{s} min v(tx{n}{s}) from=$&ta to=$&tb",
-                f"  meas tran x{s} max v(tx{n}{s}) from=$&ta to=$&tb",
-            ]
-        lines += [
-            f"  echo \"L {n} $&k $&ap $&np $&xp $&an $&nn $&xn\"",
-            "  let k = k + 1",
-            "end",
-        ]
-
-        def mean_of(signal: str, ks: list[int], name: str) -> list[str]:
-            out = [f"let {name} = 0"]
-            for k in ks:
-                start, width = bit_start(point, k), bit_width(point, k)
-                out += [
-                    f"let ta = {start + 0.4 * width:.9e} + td",
-                    f"let tb = {start + 0.6 * width:.9e} + td",
-                    f"meas tran q avg {signal} from=$&ta to=$&tb",
-                    f"let {name} = {name} + q / {len(ks)}",
-                ]
-            return out
-
-        ones = settled_run_bits(bits, 1, point)
-        zeros = settled_run_bits(bits, 0, point)
-        lines += mean_of("vd", ones, "dhi") + mean_of("vd", zeros, "dlo")
-        lines += mean_of(f"v(tx{n}p)", ones, "php") + mean_of(f"v(tx{n}p)", zeros, "plp")
-        lines += mean_of(f"v(tx{n}n)", zeros, "phn") + mean_of(f"v(tx{n}n)", ones, "pln")
-        lines += [
-            "let th2 = dlo + 0.2 * (dhi - dlo)", "let th5 = dlo + 0.5 * (dhi - dlo)",
-            "let th8 = dlo + 0.8 * (dhi - dlo)",
-            "let thp = 0.5 * (php + plp)", "let thn = 0.5 * (phn + pln)",
-            f"echo \"T {n} $&dlo $&dhi $&plp $&php $&pln $&phn\"",
-            f"let k = {first}",
-            f"while k < {last}",
-            "  let odd = k - 2 * floor(k / 2)",
-            "  let ts = t0 + floor(k / 2) * per + odd * duty * per + td",
-            "  let ta = ts - 0.45 * ui",
-            "  let tb = ts + 0.55 * ui",
-            "  let c2 = -1", "  let c5 = -1", "  let c8 = -1", "  let cp = -1", "  let cn = -1",
-            "  let cl = -1",
-            "  meas tran c5 when vd=$&th5 cross=1 from=$&ta to=$&tb",
-            "  if c5 > 0",
-            "    meas tran cl when vd=$&th5 cross=last from=$&ta to=$&tb",
-            "    meas tran c2 when vd=$&th2 cross=1 from=$&ta to=$&tb",
-            "    meas tran c8 when vd=$&th8 cross=1 from=$&ta to=$&tb",
-            f"    meas tran cp when v(tx{n}p)=$&thp cross=1 from=$&ta to=$&tb",
-            f"    meas tran cn when v(tx{n}n)=$&thn cross=1 from=$&ta to=$&tb",
-            # times are echoed relative to the bit boundary: echo keeps six digits
-            "    let r2 = c2 - ts", "    let r5 = c5 - ts", "    let r8 = c8 - ts",
-            "    let rp = cp - ts", "    let rn = cn - ts", "    let rl = cl - ts",
-            f"    echo \"E {n} $&k $&r2 $&r5 $&r8 $&rp $&rn $&rl\"",
-            "  end",
-            "  let k = k + 1",
-            "end",
-        ]
-    lines += ["echo \"DONE\"", ".endc"]
+        lines.append(f"let pq = {expr}")
+        measure(name, f"{kind} pq from={w0:.12e} to={t_stop(point):.12e}")
+    lines += ['echo "DONE" >> scalars.txt', ".endc"]
     return lines
 
 
-def compose(point: Point, raw: str | None = None) -> str:
+def compose(point: Point) -> str:
     """The complete deck for one point. Its first line is the SPICE title."""
     vref, rext = BIAS[point.bias]
     period, duty = 2.0 * point.ui, DUTY[point.duty]
@@ -332,8 +244,8 @@ def compose(point: Point, raw: str | None = None) -> str:
         f"Vref vref 0 {vref:.6g}",
         "Vrx rext rext_x 0",
         f"Rext rext_x 0 {rext:.6g}",
-        f"Vck ck 0 PULSE(0 {point.vdd:g} {T_CK0 - T_EDGE / 2:.6e} {T_EDGE:g} {T_EDGE:g} "
-        f"{high:.6e} {period:.9e})",
+        (f"Vck ck 0 PULSE(0 {point.vdd:g} {T_CK0 - T_EDGE / 2:.6e} {T_EDGE:g} {T_EDGE:g} "
+        f"{high:.6e} {period:.9e})"),
     ]
     for n in LANES:
         bits = lane_bits(n, point.prbs_periods)
@@ -347,7 +259,7 @@ def compose(point: Point, raw: str | None = None) -> str:
     pins = "ck " + " ".join(f"d0_{n} d1_{n}" for n in LANES)
     pads = " ".join(f"tx{n}p tx{n}n" for n in LANES)
     out.append(f"Xdut {pins} vref rext avcc_pin vdd 0 {pads} tmds_tx_drv")
-    out += control_block(point, raw)
+    out += control_block(point)
     out += [".end", ""]
     return "\n".join(out)
 
