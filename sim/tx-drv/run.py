@@ -160,21 +160,22 @@ def load_jobs(work: Path) -> dict[str, str]:
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def set_job(work: Path, name: str, job_id: str | None) -> None:
+def set_job(work: Path, name: str, job_id: str) -> None:
     """Record a launch at once: the job outlives this process and this host."""
     with JOBS_LOCK:
         jobs = load_jobs(work)
-        jobs.pop(name, None)
-        if job_id:
-            jobs[name] = job_id
+        jobs[name] = job_id
         partial = work / "jobs.json.partial"
         partial.write_text(json.dumps(jobs, indent=1, sort_keys=True) + "\n")
         partial.replace(work / "jobs.json")
 
 
 def launch(work: Path, name: str) -> int:
-    """Start one fleet job without waiting for its result."""
-    set_job(work, name, None)
+    """Start one fleet job without waiting for its result.
+
+    An earlier job id of the request is replaced only once the new launch is
+    accepted, so a refused launch never loses a job that is already running.
+    """
     logs = work / "submit"
     logs.mkdir(exist_ok=True)
     staged = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=logs))
@@ -213,9 +214,15 @@ def selected(args) -> list[str] | None:
 
 
 def cmd_submit(args) -> int:
+    """Launch the requests that have no job yet. --only relaunches the ones it names."""
     names = selected(args)
     if names is None:
-        names = json.loads((args.work / "manifest.json").read_text())["requests"]
+        planned = json.loads((args.work / "manifest.json").read_text())["requests"]
+        jobs = load_jobs(args.work)
+        names = [name for name in planned if name not in jobs]
+    if not names:
+        print("every request already has a job")
+        return 0
     with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
         return max(pool.map(lambda name: launch(args.work, name), names))
 
@@ -440,7 +447,7 @@ def main() -> int:
     sub.add_parser("plan")
     sub.add_parser("nominal")
     submit = sub.add_parser("submit")
-    submit.add_argument("--only", nargs="+", help="request names (default: all)")
+    submit.add_argument("--only", nargs="+", help="request names, relaunched if they have a job (default: requests without a job)")
     submit.add_argument("--max-in-flight", type=int, default=6)
     fetch = sub.add_parser("fetch")
     fetch.add_argument("--only", nargs="+", help="request names (default: jobs not fetched yet)")

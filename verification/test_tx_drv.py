@@ -508,8 +508,8 @@ class Execution(unittest.TestCase):
             self.assertEqual(args[args.index("--wait-for-capacity") + 1], "600")
             self.assertEqual(run.load_jobs(work), {"one": "job-a"})
             with patch.object(run.subprocess, "run", return_value=refused):
-                self.assertEqual(run.launch(work, "one"), 1)
-            self.assertEqual(run.load_jobs(work), {})
+                self.assertEqual(run.launch(work, "two"), 1)
+            self.assertEqual(run.load_jobs(work), {"one": "job-a"})
 
     def test_an_empty_selection_launches_and_fetches_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -528,6 +528,47 @@ class Execution(unittest.TestCase):
                         getattr(run, f"cmd_{command}")(
                             SimpleNamespace(work=work, only=[], jobs=None, max_in_flight=1))
                     proc.assert_not_called()
+
+    def test_submit_keeps_launched_jobs_until_a_new_launch_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(SimpleNamespace(work=work))
+            planned = json.loads((work / "manifest.json").read_text())["requests"]
+            old = {name: f"old-{name}" for name in planned[:4]}
+            (work / "jobs.json").write_text(json.dumps(old))
+            tried, accept = [], False
+
+            def klt(argv, **_):
+                name = Path(argv[2]).name.removesuffix(".request.json")
+                tried.append(name)
+                if accept:
+                    return SimpleNamespace(returncode=0, stdout=json.dumps(
+                        {"status": "submitted", "job_id": f"new-{name}"}))
+                return SimpleNamespace(returncode=5, stdout=json.dumps(
+                    {"status": "error", "error": {"code": "batch_no_capacity"}}))
+
+            def submit(only=None):
+                tried.clear()
+                return run.cmd_submit(SimpleNamespace(work=work, only=only, max_in_flight=1))
+
+            with patch.object(run.subprocess, "run", side_effect=klt):
+                # Every launch refused: only the requests without a job are tried.
+                self.assertNotEqual(submit(), 0)
+                self.assertEqual(tried, planned[4:])
+                self.assertEqual(run.load_jobs(work), old)
+                # A refused relaunch keeps the job it would have replaced.
+                self.assertNotEqual(submit(planned[:1]), 0)
+                self.assertEqual(tried, planned[:1])
+                self.assertEqual(run.load_jobs(work), old)
+                accept = True
+                self.assertEqual(submit(planned[:1]), 0)
+                self.assertEqual(run.load_jobs(work), {**old, planned[0]: f"new-{planned[0]}"})
+                self.assertEqual(submit(), 0)
+                self.assertEqual(tried, planned[4:])
+                self.assertEqual(sorted(run.load_jobs(work)), planned)
+                self.assertEqual(submit(), 0)
+                self.assertEqual(tried, [])
 
     def test_fetch_attaches_each_launched_job_once(self):
         name = "f25_c0_bhi_dhi"

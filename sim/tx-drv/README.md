@@ -86,8 +86,11 @@ it here. Local runs need a client whose reports list `host_resolved_files`.
 and the configured AWS submission profile. It launches each request with
 `--submit-only --wait-for-capacity 600`, up to six at a time, and saves each
 job id in `jobs.json` as soon as the job starts. Jobs keep running after
-`submit` exits. Relaunch selected requests with `submit --only <request> ...`
-using names from `manifest.json`. An empty `--only` is refused.
+`submit` exits. Run `submit` again after refused launches: it skips every
+request that already has a job. To relaunch a request, for example after its
+job failed, name it with `submit --only <request> ...` using names from
+`manifest.json`. Its earlier job id stays in `jobs.json` until the new launch
+is accepted. An empty `--only` is refused.
 
 `fetch` downloads the jobs in `jobs.json` that have not been downloaded yet.
 To collect from another host, check out the same bench, run `plan` there and
