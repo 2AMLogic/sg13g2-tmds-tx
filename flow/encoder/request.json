@@ -1,0 +1,11 @@
+{
+  "schema": "klt.synthesize.request/1",
+  "engine": "yosys",
+  "sources": ["../../rtl/tmds_encoder.v"],
+  "hdl_toplevel": "tmds_encoder",
+  "pdk": {
+    "cell_library": "sg13g2_stdcell",
+    "corner": "typ_1p20V_25C"
+  },
+  "constraints": {"clock_period_ns": 13.468}
+}

@@ -2,6 +2,55 @@
 
 Synthesis and place-and-route recipes (Yosys, OpenROAD), driven through klt.
 
+## D1 encoder synthesis
+
+The [request](encoder/request.json) maps the pinned encoder alone to
+`sg13g2_stdcell` with the `typ_1p20V_25C` Liberty and a 13.468 ns clock
+target. The [klt report](encoder/synthesis.json) records the hashes of the
+inputs and [mapped netlist](encoder/tmds_encoder_synth.v). This logic
+check leaves post-route timing to T1.
+
+Use the [verification environment](../verification/README.md), `jq` and
+`klt` with `synthesize --check --netlist`. Regeneration also needs Yosys
+and its bundled ABC. The recorded tools were Yosys 0.67+post
+(`b8e7da6f40ae8f552c116bf6c359b07c6533e159`) and the klt revision below.
+From the repository root, set `PDK_ROOT` to the parent of `ihp-sg13g2`.
+For a fresh install use the same IHP-Open-PDK v0.3.0 release as the
+[analog harness](../sim/README.md).
+
+```sh
+set -eu
+python -m pip install 'git+https://github.com/2AMLogic/klayout-tools@978f7464fae1eb23946929da55afd088736602ae'
+export PDK_ROOT="$PWD/flow/build/IHP-Open-PDK"
+git clone --depth 1 --branch v0.3.0 --filter=blob:none --sparse \
+    https://github.com/IHP-GmbH/IHP-Open-PDK "$PDK_ROOT"
+git -C "$PDK_ROOT" sparse-checkout set ihp-sg13g2/libs.ref/sg13g2_stdcell/lib \
+    ihp-sg13g2/libs.ref/sg13g2_stdcell/verilog ihp-sg13g2/libs.tech/ngspice/models
+revision=$(git -C "$PDK_ROOT" rev-parse HEAD)
+test "$revision" = "$(jq -r .pdk_version sim/toolchain.json)"
+printf '%s\n' "$revision" > "$PDK_ROOT/ihp-sg13g2/SOURCES"
+```
+
+To regenerate and compare without overwriting evidence, run the following
+from the repository root. The report names the generated Verilog inside
+`flow/encoder/.klt/`. The byte comparison includes the Yosys build header.
+
+```sh
+set -eu
+mkdir -p flow/build
+COLUMNS=4096 klt synthesize flow/encoder/request.json --pdk ihp-sg13g2 \
+    --format json > flow/build/synthesis.json
+netlist=$(jq -er '.netlist_path.path' flow/build/synthesis.json)
+cmp flow/encoder/tmds_encoder_synth.v "$netlist"
+make -C verification d1
+```
+
+The [D1 check](../verification/README.md#d1-active-video) also runs
+independently of regeneration. It checks the source, Liberty and mapped
+bytes against the saved synthesis report and verifies the cell models
+before simulating the snapshot. A changed mapping needs a new report,
+simulation and evidence record before signoff.
+
 ## Structural power delivery (T1 item 11)
 
 **Every `klt place-and-route` request in this directory carries a `power`

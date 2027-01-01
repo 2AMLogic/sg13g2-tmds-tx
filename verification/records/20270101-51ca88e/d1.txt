@@ -1,0 +1,63 @@
+rtl/tmds_encoder.v: OK
+rtl/tmds_serializer.v: OK
+     -.--ns INFO     gpi                                ..mbed/gpi_embed.cpp:93   in _embed_init_python              Using Python 3.12.4 interpreter at <repo>/.venv/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:79   in gpi_print_registered_impl       VPI registered
+     0.00ns INFO     cocotb                             Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb                             Seeding Python random module with supplied seed 14
+     0.00ns INFO     cocotb                             Initialized cocotb v2.0.1 from <repo>/.venv/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.regression                  pytest not found, install it to enable better AssertionError messages
+     0.00ns INFO     cocotb                             Running tests
+     0.00ns INFO     cocotb.regression                  running test_d1.exhaustive_d1 (1/1)
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -8: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -6: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -4: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -2: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +0: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +2: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +4: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +6: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +8: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                D1 passed 2304 pairs, 7168 active characters
+ 96592.50ns INFO     cocotb.regression                  test_d1.exhaustive_d1 passed
+ 96592.50ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_d1.exhaustive_d1          PASS       96592.50           0.60     161846.79  **
+                                                        **************************************************************************************
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0              96592.50           0.60     161517.85  **
+                                                        **************************************************************************************
+report: flow/encoder/synthesis.json
+status: match
+  [OK] provenance.input.content_hash
+  [OK] provenance.deck.content_hash
+  [OK] parameters
+  [OK] defines
+  [OK] netlist_sha256
+sg13g2_udp.v: OK
+sg13g2_stdcell.v: OK
+     -.--ns INFO     gpi                                ..mbed/gpi_embed.cpp:93   in _embed_init_python              Using Python 3.12.4 interpreter at <repo>/.venv/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:79   in gpi_print_registered_impl       VPI registered
+     0.00ns INFO     cocotb                             Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb                             Seeding Python random module with supplied seed 14
+     0.00ns INFO     cocotb                             Initialized cocotb v2.0.1 from <repo>/.venv/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.regression                  pytest not found, install it to enable better AssertionError messages
+     0.00ns INFO     cocotb                             Running tests
+     0.00ns INFO     cocotb.regression                  running test_d1.exhaustive_d1 (1/1)
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -8: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -6: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -4: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD -2: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +0: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +2: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +4: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +6: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                RD +8: 256/256 bytes passed
+ 96592.50ns INFO     cocotb.tmds_encoder                D1 passed 2304 pairs, 7168 active characters
+ 96592.50ns INFO     cocotb.regression                  test_d1.exhaustive_d1 passed
+ 96592.50ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_d1.exhaustive_d1          PASS       96592.50           0.94     102363.56  **
+                                                        **************************************************************************************
+                                                        ** TESTS=1 PASS=1 FAIL=0 SKIP=0              96592.50           0.94     102229.53  **
+                                                        **************************************************************************************

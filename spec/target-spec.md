@@ -11,17 +11,17 @@ A DVI-mode transmitter only. Nothing here is HDMI-certified or HDMI-branded.
 
 ## 0. Ratification status
 
-Ratification is per part of this file, not per file. The EE key's review of head
-`5ef4663` graded every requirement row of section 3 and every limit row of
-section 4.2 `insufficient-evidence`: no pad driver, pre-driver or layout exists,
-so the extracted benches, mismatch runs, timing, power, area and DRC/LVS reports
-that would justify each number cannot be run yet. This record therefore ratifies
-only the parts that stand without them and leaves each numbered row **proposed**.
+[DR-0001](decision-records/DR-0001-target-spec.md) ratified the methods
+and left all numbered rows proposed after the EE review of `5ef4663`.
+[DR-0002](decision-records/DR-0002-d1.md) ratifies D1 based on logic
+simulation of the pinned encoder and its mapped netlist. The other 20
+numbered rows remain **proposed**.
 
 | Part | Status |
 |---|---|
 | §1 Signaling reference, §2 Conditions, §4.1 References, §4.3 Scenarios, §5 Active power boundary, §6 Physical verification and evidence | **RATIFIED**: the definitions, corner grid, statistical rule, scenario set, power boundary and evidence tier |
-| §3 rows R1, R2, E1, E2, E3, E4, E5, D1, D2, D3, T1, P1, A1, V1, V2 | **proposed** |
+| §3 row D1 | **RATIFIED** |
+| §3 rows R1, R2, E1, E2, E3, E4, E5, D2, D3, T1, P1, A1, V1, V2 | **proposed** |
 | §4.2 rows S1, S2, S3, S4, S5, S6 | **proposed** |
 
 A proposed row binds design work as a target and is quoted as a target, never as
@@ -37,20 +37,17 @@ and R2 carry the same numbers as requirements and are proposed. The grading
 rules written under the section 4.2 table belong to rows S1–S6 and are proposed
 with them.
 
-Work that produces row evidence, starting with driver characterization
+Work on the remaining rows, including driver characterization
 ([#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3)), uses the ratified
-methods as they stand and compares its results with the section 3 and 4.2
-numbers as proposed targets. It does not wait for those rows to be ratified,
-because its results are part of what ratifies them.
-
-Nothing is waived by this split: the open items of DR-0001 stay open, and
-sections 1, 2 and 4 to 6 apply in full to every proposed row's eventual
-evidence.
+methods and compares results with the proposed targets. This work
+proceeds before ratification to supply the evidence each row needs.
+Sections 1, 2 and 4 to 6 apply in full. Section 3.1 still requires
+acceptance on a single design revision.
 
 Every row ID in sections 3 and 4.2 appears on exactly one line of the table
-above with the status `**proposed**`. `verification/test_spec_status.py` fails if
-a row is missing, repeated, or has an empty or different status, so a row added
-later cannot inherit a ratified status by being left out.
+above. `verification/test_spec_status.py` checks D1 against DR-0002 and
+requires **proposed** for every other row. Missing, repeated, empty or
+unknown statuses fail the check.
 
 ## 1. Signaling reference
 
@@ -145,7 +142,7 @@ section 4 are applied to every sample of these runs.
 
 ## 3. Requirement rows
 
-Every row in this section is **proposed** (section 0).
+D1 is **RATIFIED**. All other rows in this section are **proposed** (section 0).
 
 A row passes only when every listed condition passes. "Sim" is ngspice via
 `klt sim`; "bench" is cocotb + Icarus; "extracted" uses the netlist of section 6.

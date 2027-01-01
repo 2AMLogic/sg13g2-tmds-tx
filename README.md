@@ -60,17 +60,19 @@ using IHP SG13G2, not just this repo.
 ## Target specification
 
 The [target specification](spec/target-spec.md) governs the limits, operating
-conditions and pass rules for all four lanes. It is **partially ratified**: its
-definitions, corner grid, statistical rule, SOA scenario set, power boundary and
-evidence tier are ratified, and every numbered requirement row is **proposed**
-until the evidence of §6 is recorded for it — see §0 of the spec for the split.
-P1 targets a total power delivered by both supplies of 160 mW at the nominal
-corner (NOM); that and every other row number is a target, not a ratified limit
-and not a compliance claim. Issue
+conditions and pass rules for all four lanes. It is **partially ratified**.
+Section 0 lists the ratified methods and one ratified requirement,
+**D1** (active-video coding and running disparity).
+[DR-0002](spec/decision-records/DR-0002-d1.md) cites the
+[exhaustive check](verification/records/20270101-51ca88e.md) of all
+2,304 disparity and byte pairs on the pinned RTL and its SG13G2 netlist.
+
+The other 20 numbered rows remain **proposed**, including P1's target of
+160 mW delivered by both supplies at the nominal corner (NOM).
 [#3](https://github.com/2AMLogic/sg13g2-tmds-tx/issues/3) covers schematic
-driver characterization, using the ratified methods and comparing with the row
-numbers as proposed targets. Rows requiring extraction need measurements from the
-layout netlist specified in §6.
+driver characterization against the proposed targets. Rows requiring
+extraction need measurements from the layout netlist specified in §6.
+Full acceptance requires evidence on the same design revision.
 
 The [historical README draft](https://github.com/2AMLogic/sg13g2-tmds-tx/blob/53ecda411522404d7b5de78491e39bf0b6e9aa81/README.md#target-specification-draft--engineering-to-ratify-see-issue-1)
 gave a 110 mW power target. [DR-0001](spec/decision-records/DR-0001-target-spec.md)
