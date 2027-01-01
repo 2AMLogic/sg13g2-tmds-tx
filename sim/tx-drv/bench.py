@@ -48,6 +48,8 @@ POWER_PERIODS = 10       # 127 characters at ten bits per character
 OUTPUTS = ("pads.raw", "scalars.txt")
 PRBS_OFFSETS = {"0": 0, "1": 41, "2": 83}   # each data lane starts elsewhere
 FIRST_BIT = 10          # bit 10 opens the first ones plateau
+TMAX_UI_FRACTION = 1.0 / 32.0
+CHECK_STEPS_PS = (20, 10, 5, 2)  # local zero-load solver checks, coarse to fine
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class Point:
     bias: str = "nom"
     duty: str = "nom"
     prbs_periods: int = 1
+    max_step_ps: int | None = None
 
     @property
     def is_nom(self) -> bool:
@@ -82,6 +85,13 @@ class Point:
     def unit_id(self) -> str:
         tail = "" if self.prbs_periods == 1 else f"_x{self.prbs_periods}"
         return f"{self.pvt_id}_{self.cond_id}{tail}"
+
+    @property
+    def deck_id(self) -> str:
+        """Keep the physical unit fixed while giving each solver check its own deck."""
+        if self.max_step_ps is None:
+            return self.unit_id
+        return f"{self.unit_id}_step{self.max_step_ps}ps"
 
     @property
     def ui(self) -> float:
@@ -182,12 +192,12 @@ def stress_probes() -> list[tuple[str, str, str]]:
     return probes
 
 
-TMAX_UI_FRACTION = 1.0 / 32.0   # largest solver step, as a fraction of one UI
-
-
 def max_step(point: Point) -> float:
-    """Largest solver step. Edges are refined below it by the solver's own
-    truncation-error control; sim/tx-drv/README.md records the convergence check."""
+    """Grid and NOM use UI/32. A local check can refine the zero-load edges."""
+    if point.max_step_ps is not None:
+        if point.c_load or point.max_step_ps not in CHECK_STEPS_PS:
+            raise ValueError("invalid zero-load solver check")
+        return point.max_step_ps * 1e-12
     return point.ui * TMAX_UI_FRACTION
 
 

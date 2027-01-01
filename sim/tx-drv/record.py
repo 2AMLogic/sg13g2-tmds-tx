@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -160,10 +161,12 @@ def section_2_3_bounds() -> list[tuple]:
     return bounds
 
 
-def margin_table(rows: list[dict]) -> list[str]:
+def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]:
     """The returned unit with the smallest margin for each section 2.3 bound."""
-    lines = ["| Bound | Rate (MHz) | C_load | Limit | Worst value | Margin | Limiting unit | Returned |",
-             "|---|---|---|---|---|---|---|---|"]
+    fine = [r for r in ok_rows(local or []) if r.get("max_step_ps")]
+    lines = [("| Bound | Rate (MHz) | C_load | Limit | UI/32 value | Margin | Limiting unit | Returned | "
+              "Same unit at finer step (edge, margin) |"),
+             "|---|---|---|---|---|---|---|---|---|"]
     for name, rate, loaded, column, sign, limit, scale, unit in section_2_3_bounds():
         members = select(rows, rate, loaded)
         good = ok_rows(members)
@@ -171,13 +174,49 @@ def margin_table(rows: list[dict]) -> list[str]:
                 f"{'≥' if sign > 0 else '≤'} {limit * scale:.5g} {unit} | ")
         tail = f"{len(good)} of {len(members)} |"
         if not good:
-            lines.append(f"{head}no result | — | — | {tail}")
+            lines.append(f"{head}no result | — | — | {tail} — |")
             continue
         worst = min(good, key=lambda row: sign * (value(row, column) - limit))
         seen = value(worst, column)
+        # Match both the physical unit and this bound's phase and direction.
+        refined = []
+        if not loaded:
+            for check in fine:
+                if check["unit"] != worst["unit"]:
+                    continue
+                edge = value(check, column)
+                margin = (edge - limit) * scale
+                refined.append(f"{check['max_step_ps']} ps ({edge * scale:.2f} ps, "
+                               f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
+        detail = "<br>".join(refined) or ("—" if loaded else "**unchecked**")
         lines.append(f"{head}{seen * scale:.2f} {unit} | {sign * (seen - limit) * scale:.2f} {unit} | "
-                     f"`{worst['unit']}` | {tail}")
+                     f"`{worst['unit']}` | {tail} {detail} |")
     return lines
+
+
+def step_table(local: list[dict]) -> list[str]:
+    """Fastest edge of each local zero-load run, including its UI/32 control."""
+    units = {r["unit"] for r in local if r.get("max_step_ps")}
+    if not units:
+        return []
+    lines = ["### Zero-load solver checks", "",
+             ("Each row takes the fastest 20–80 % edge across both phases and directions. "
+              f"The margin is relative to the proposed {T['e2_min_s'] * 1e12:g} ps lower bound. "
+              "The fastest phase or direction can change with the step."), "",
+             "| Unit | Maximum step | Fastest edge | Time | Margin | Missed |",
+             "|---|---|---|---|---|---|"]
+    for row in local:
+        if row["unit"] not in units:
+            continue
+        step = f"{row['max_step_ps']} ps" if row.get("max_step_ps") else "UI/32"
+        head = f"| `{row['unit']}` | {step} |"
+        if row["status"] != "ok":
+            lines.append(f"{head} {row['status']} | — | — | — |")
+            continue
+        edge, label = run.fastest_edge(row)
+        lines.append(f"{head} {label} | {edge * 1e12:.2f} ps | "
+                     f"{(edge - T['e2_min_s']) * 1e12:+.2f} ps | {row['missed'] or 'none'} |")
+    return lines + [""]
 
 
 def missed_breakdown(rows: list[dict]) -> list[str]:
@@ -272,7 +311,7 @@ def crosschecks(rows: list[dict], local: list[dict]) -> list[dict]:
     checks = []
     for a in ok_rows(local):
         b = grid.get(a["unit"])
-        if not b:
+        if not b or a["deck_sha256"] != b["deck_sha256"]:
             continue
         numeric = [k for k in a if k.endswith(("_s", "_v", "_w", "_a")) or k.startswith("r2_")]
         checks.append({"unit": a["unit"], "figures": len(numeric),
@@ -287,13 +326,14 @@ def reference_checks(work: Path, chosen: dict[str, run.Attempt], local: list[dic
     checks = []
     points = {p.unit_id: p for p in run.grid_points() + run.nominal_points()}
     for row in ok_rows(local):
-        point = points[row["unit"]]
+        point = replace(points[row["unit"]], max_step_ps=row.get("max_step_ps"))
         provenance, raw, text = run.verified_outputs(
             work, point, row["request"], chosen[row["request"]])
         if any(row[k] != v for k, v in provenance.items()):
             raise SystemExit(f"{point.unit_id} changed while recording")
         reduced = reduce.reduce_run(point, text, raw)
-        checks.append({"unit": point.unit_id, **reference.compare(point, reduced, raw)})
+        checks.append({"unit": point.unit_id, "request": row["request"],
+                       **reference.compare(point, reduced, raw)})
     return checks
 
 
@@ -501,9 +541,10 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
                + ("" if n["ok"] == total else
                   "**Coverage is incomplete, so a limiting unit is provisional wherever fewer units "
                   "returned than were planned.** ")
-               + f"The maximum solver step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. Repeat the "
-               "limiting edges with a smaller step before selecting Monte Carlo corners."), "",
-               *margin_table(rows), ""]
+               + "The final column gives local checks of the same bound at the fleet's limiting "
+               "unit. UI/32 can overstate the margin. Recheck any unchecked zero-load limit "
+               "before selecting Monte Carlo corners."), "",
+               *margin_table(rows, local), ""]
     else:
         md += ["No verified fleet result. No G135 bound can be assessed.", ""]
 
@@ -513,7 +554,10 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     if local:
         md += ["## Individual corner checks", "",
                ("These local runs are separate from fleet coverage. See `crosschecks.csv` "
-               "for per-direction edges, rail power and hashes."), "", *nominal_table(local), ""]
+               "for per-direction edges, rail power and hashes."), "", *step_table(local)]
+        controls = [r for r in local if not r.get("max_step_ps")]
+        if controls:
+            md += ["### Local runs at UI/32", "", *nominal_table(controls), ""]
         for row in ok_rows(local):
             if row.get("averaged_bits"):
                 md += [(f"At `{row['unit']}`, power over {row['averaged_bits']} bits was "
@@ -561,10 +605,10 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         ("- **Skew.** E3 is the time between each pad's crossing of its own mid level at every "
         "transition in the PRBS interval, including the clock. The two legs have identical "
         "wiring, so this is the circuit's own asymmetry only."),
-        (f"- **Solver.** The maximum transient step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. "
+        (f"- **Solver.** The grid and NOM maximum step is UI/{round(1 / bench.TMAX_UI_FRACTION)}. "
+        "Finer local checks change only the maximum transient step. "
         "PSP103 through OSDI, `mos_<corner>` sections of `cornerMOSlv.lib` and "
-        "`cornerMOShv.lib`. The step was chosen from a one-off NOM comparison with a 10 ps "
-        "run during bench development. The comparison files were not retained."),
+        "`cornerMOShv.lib`."),
         ("- **Stimulus assumptions.** `clk_half` has 100 ps edges. Half-rate data changes 400 ps "
         "after the rising `clk_half` edge with 100 ps edges. These stand in for the RTL "
         "serializer's flops and are not yet tied to extracted digital timing."), "",
@@ -584,7 +628,8 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
         "python3 -m unittest -v verification.test_tx_drv",
         "python3 sim/tx-drv/run.py plan",
         "python3 sim/tx-drv/run.py nominal       # five single units, local",
-        *(f"python3 sim/tx-drv/run.py crosscheck {r['unit']}" for r in local),
+        *(f"python3 sim/tx-drv/run.py crosscheck {r['unit']}"
+          + (f" --max-step-ps {r['max_step_ps']}" if r.get("max_step_ps") else "") for r in local),
         "python3 sim/tx-drv/run.py submit        # launch on the batch fleet",
         "python3 sim/tx-drv/run.py fetch         # wait for the jobs and download them",
         "python3 sim/tx-drv/run.py collect",

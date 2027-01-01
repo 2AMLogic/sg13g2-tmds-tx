@@ -4,7 +4,7 @@
     nominal     run the NOM decks (single units, so `klt sim` keeps them local)
     submit      launch the G135 requests on the batch fleet and keep their job ids
     fetch       wait for the launched jobs and download each one once
-    crosscheck  run one named grid unit on this host, to compare with the fleet's
+    crosscheck  run one grid unit locally, optionally with a finer solver step
     collect     reduce every returned unit and write the per-point table
 
 The work directory (default sim/tx-drv/_build/<name>) is scratch; `record.py`
@@ -25,8 +25,8 @@ import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from dataclasses import dataclass
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -89,14 +89,16 @@ def write_request(work: Path, name: str, points: list[bench.Point], backend: str
         raise SystemExit("planned netlist differs from design, use a fresh --work directory")
     units = []
     for point in points:
-        path = decks / f"{point.unit_id}.spice"
+        path = decks / f"{point.deck_id}.spice"
         deck = bench.compose(point)
         if path.exists() and path.read_text() != deck:
             raise SystemExit(f"{point.unit_id}: deck changed, use a fresh --work directory")
         if not path.exists():
             path.write_text(deck)
+        # Fine steps can require more solver points than a long power run.
+        timeout = UNIT_TIMEOUT_S * (bench.POWER_PERIODS if point.max_step_ps else point.prbs_periods)
         units.append({"id": point.unit_id, "deck": f"decks/{path.name}",
-                      "timeout_s": UNIT_TIMEOUT_S * point.prbs_periods,
+                      "timeout_s": timeout,
                       "outputs": list(bench.OUTPUTS)})
     request = {"backend": backend, "engine": "ngspice",
                "models": {"pdk": bench.PDK_VARIANT}, "decks": units,
@@ -234,26 +236,32 @@ def cmd_nominal(args) -> int:
 
 
 @contextmanager
-def locked_plan(args):
-    """Serialize job selection, launches and imports across processes for this plan."""
+def job_lock(work: Path):
+    """Only writers must serialize selection through publication of job ids."""
     # Lock a stable inode: each accepted launch replaces jobs.json.
-    with (args.work / "jobs.lock").open("a") as lock:
+    with (work / "jobs.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        planned = json.loads((args.work / "manifest.json").read_text())["requests"]
-        if planned != sorted({grid_request(p) for p in grid_points()}):
-            raise SystemExit("batch plan differs from this revision")
-        only = args.only
-        if only is not None and (not only or len(only) != len(set(only)) or not set(only) <= set(planned)):
-            raise SystemExit("--only needs one or more distinct planned request names")
-        jobs = load_jobs(args.work)
-        if unknown := jobs.keys() - set(planned):
-            raise SystemExit(f"unplanned requests in jobs.json: {sorted(unknown)}")
-        yield planned, jobs
+        yield
+
+
+def plan_snapshot(args) -> tuple[list[str], dict[str, str]]:
+    """Read and validate one complete version of the atomically replaced jobs.json."""
+    planned = json.loads((args.work / "manifest.json").read_text())["requests"]
+    if planned != sorted({grid_request(p) for p in grid_points()}):
+        raise SystemExit("batch plan differs from this revision")
+    only = args.only
+    if only is not None and (not only or len(only) != len(set(only)) or not set(only) <= set(planned)):
+        raise SystemExit("--only needs one or more distinct planned request names")
+    jobs = load_jobs(args.work)
+    if unknown := jobs.keys() - set(planned):
+        raise SystemExit(f"unplanned requests in jobs.json: {sorted(unknown)}")
+    return planned, jobs
 
 
 def cmd_submit(args) -> int:
     """Launch the requests that have no job yet. --only relaunches the ones it names."""
-    with locked_plan(args) as (planned, jobs):
+    with job_lock(args.work):
+        planned, jobs = plan_snapshot(args)
         names = args.only if args.only is not None else [name for name in planned if name not in jobs]
         if not names:
             print("every request already has a job")
@@ -264,7 +272,9 @@ def cmd_submit(args) -> int:
 
 def cmd_fetch(args) -> int:
     """Download each launched job once. --jobs adopts job ids launched from another host."""
-    with locked_plan(args) as (planned, jobs):
+    # Without an import we can fetch published jobs even during a capacity wait.
+    with job_lock(args.work) if args.jobs else nullcontext():
+        planned, jobs = plan_snapshot(args)
         if args.jobs:
             imported = read_jobs(args.jobs)
             if unknown := imported.keys() - set(planned):
@@ -291,8 +301,14 @@ def cmd_fetch(args) -> int:
 
 def cmd_crosscheck(args) -> int:
     """One local copy of a grid unit, always separate from the fleet's output."""
-    point = {p.unit_id: p for p in grid_points()}[args.unit]
-    name = f"xcheck_{point.unit_id}"
+    point = {p.unit_id: p for p in grid_points()}.get(args.unit)
+    if point is None:
+        raise SystemExit(f"unknown grid unit: {args.unit}")
+    if args.max_step_ps is not None:
+        if point.c_load:
+            raise SystemExit("--max-step-ps requires a zero-load grid unit")
+        point = replace(point, max_step_ps=args.max_step_ps)
+    name = f"xcheck_{point.deck_id}"
     write_request(args.work, name, [point], "local")
     return execute(args.work, name, "local")[0]
 
@@ -414,7 +430,7 @@ def verified_outputs(work: Path, point: bench.Point, request: str,
     if (completion["record_version"] != 1 or key["engine"] != "ngspice"
             or report["backend"] != backend or len(matches) != 1):
         raise reduce.RunError("missing or ambiguous klt execution record")
-    name = f"{point.unit_id}.spice"
+    name = f"{point.deck_id}.spice"
     digest = hashlib.sha256(bench.compose(point).encode()).hexdigest()
     netlist = sha256(DUT)
     if (key["deck"] != name or key["deck_sha256"] != digest
@@ -448,6 +464,8 @@ def collect_point(work: Path, point: bench.Point, request: str, attempt: Attempt
            "vdd1v2": point.vdd, "avcc": point.avcc, "rate_mhz": point.rate_mhz,
            "c_load_pf": point.c_load * 1e12, "bias": point.bias, "duty": point.duty,
            "status": "missing", "note": ""}
+    if point.max_step_ps is not None:
+        row["max_step_ps"] = point.max_step_ps
     try:
         provenance, raw, text = verified_outputs(work, point, request, attempt)
         row.update(provenance)
@@ -495,21 +513,44 @@ def collect(work: Path, chosen: dict[str, Attempt]) -> dict[str, list[dict]]:
         return [collect_point(work, p, name(p), chosen.get(name(p))) for p in points]
 
     grid = grid_points()
+    requests = {path.name for path in work.glob("xcheck_*.request.json")}
+    checks = []
+    for point in grid:
+        variants = [point]
+        if not point.c_load:
+            variants.extend(replace(point, max_step_ps=step) for step in bench.CHECK_STEPS_PS)
+        checks.extend(p for p in variants if f"xcheck_{p.deck_id}.request.json" in requests)
     return {
         "points": rows(grid, grid_request),
         "nominal": rows(nominal_points(), lambda p: f"nom_{p.unit_id}"),
-        "crosschecks": rows([p for p in grid if (work / f"xcheck_{p.unit_id}.request.json").exists()],
-                            lambda p: f"xcheck_{p.unit_id}"),
+        "crosschecks": rows(checks, lambda p: f"xcheck_{p.deck_id}"),
     }
 
 
+def fastest_edge(row: dict) -> tuple[float, str]:
+    """Fastest 20–80 % transition over both E2 phases and directions."""
+    return min((float(row[f"e2{phase}_{key}_min_s"]), f"E2({phase}) {direction}")
+               for phase in "ab" for key, direction in (("tr", "rise"), ("tf", "fall")))
+
+
 def cmd_collect(args) -> int:
-    for label, table in collect(args.work, attempts(args.work)).items():
+    tables = collect(args.work, attempts(args.work))
+    for label, table in tables.items():
         write_csv(args.work / f"{label}.csv", table)
         counts: dict[str, int] = {}
         for row in table:
             counts[row["status"]] = counts.get(row["status"], 0) + 1
         print(label, counts)
+    # Identify the units to recheck from the current grid, even if a later
+    # download changes the fastest corner. Local checks never enter selection.
+    for rate in bench.RATES_MHZ:
+        zero = [r for r in tables["points"] if r["rate_mhz"] == rate and not r["c_load_pf"]]
+        good = [r for r in zero if r["status"] == "ok"]
+        if good:
+            worst = min(good, key=lambda r: fastest_edge(r)[0])
+            edge, label = fastest_edge(worst)
+            print(f"{rate:g} MHz zero load ({len(good)}/{len(zero)} verified), fastest UI/32 edge "
+                  f"{label} {edge * 1e12:.2f} ps at {worst['unit']}")
     return 0
 
 
@@ -528,6 +569,8 @@ def main() -> int:
     fetch.add_argument("--max-in-flight", type=int, default=6)
     cross = sub.add_parser("crosscheck")
     cross.add_argument("unit", help="one grid unit id")
+    cross.add_argument("--max-step-ps", type=int, choices=bench.CHECK_STEPS_PS,
+                       help="refine a zero-load transient (default: same UI/32 deck as the fleet)")
     sub.add_parser("collect")
     args = parser.parse_args()
     args.work = args.work.resolve()

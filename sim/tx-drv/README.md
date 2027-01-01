@@ -72,17 +72,20 @@ python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
 python3 sim/tx-drv/run.py submit
 python3 sim/tx-drv/run.py fetch
 python3 sim/tx-drv/run.py nominal
-python3 sim/tx-drv/run.py crosscheck ff_27c_1.32v_3.135v_f25_c0_bhi_dhi
 python3 sim/tx-drv/run.py collect
 ```
 
 Resume at the failed command in the same directory. Keep the updated
 `jobs.json` when changing hosts. Repeat `submit` after capacity refusals
-and `fetch` after download failures. Check the counts
-and investigate any missing or unusable rows before appending the sweep
-with `python3 sim/tx-drv/record.py --supersedes 20270101-100345-6eb99ba`.
-Include any missed or marginal bounds. Recheck the limiting edges with a
-smaller solver step before using their margins for section 2.3.
+and `fetch` after download failures. Plain `fetch` can run in a second
+terminal while `submit` waits for capacity. Repeat it after the last launch.
+
+Investigate any missing or unusable rows. At each rate, `collect` names
+the fastest verified zero-load unit so far. Check for 540 of 540 at each
+rate, then [repeat those units at finer steps](#check-the-solver-step).
+Append the complete sweep with
+`python3 sim/tx-drv/record.py --supersedes 20270101-100345-6eb99ba`.
+Include any missed or marginal bounds.
 
 ## Run it
 
@@ -124,8 +127,9 @@ is accepted. An empty `--only` is refused.
 `fetch` downloads the jobs in `jobs.json` that have not been downloaded yet.
 To collect from another host, check out the same bench, run `plan` there and
 pass the launching host's file with `fetch --jobs <file>`. A work directory
-has one process lock for submissions and imports. A second submitter waits
-until the first has saved its launches, then reads the updated list.
+has one process lock for submissions and imports. These writers wait
+for each other. Without `--jobs`, `fetch` reads the last atomically saved
+list immediately. It picks up later launches on the next invocation.
 An unknown or repeated request name, an invalid job ID, a conflict with a
 saved ID or an invalid `--only` selection cancels the entire import before
 any download. Use a fresh plan to import a different set of jobs for the
@@ -148,6 +152,37 @@ python3 sim/tx-drv/run.py crosscheck sf_125c_1.08v_3.465v_f74p25_c1p5p_bhi_dlo_x
 Local checks are recorded separately from fleet coverage. Repeat `collect`
 as results arrive. To replace an earlier record, run
 `record.py --supersedes <record-id>` after committing the bench and design.
+
+## Check the solver step
+
+Grid and NOM decks use a maximum transient step of UI/32 (125 ps at
+25 MHz and 42.088 ps at 74.25 MHz). At zero load, run the same unit
+locally first, then change only the maximum step. For example, the two
+units identified in review can be checked with
+
+```sh
+for unit in ff_27c_1.32v_3.135v_f25_c0_bhi_dhi ff_27c_1.32v_3.135v_f74p25_c0_bhi_dhi
+do
+    python3 sim/tx-drv/run.py crosscheck "$unit"
+    for step in 20 10 5 2
+    do
+        python3 sim/tx-drv/run.py crosscheck "$unit" --max-step-ps "$step"
+    done
+done
+python3 sim/tx-drv/run.py collect
+```
+
+Use the units printed by `collect` if a later result changes either
+minimum. Each step has its own request, deck, attempt history and
+`crosschecks.csv` row. A blank `max_step_ps` means UI/32. Only an
+identical deck enters the local versus fleet comparison.
+
+The record shows the fastest edge at each step. In the section 2.3 table
+it also places the finer edge time and margin beside each zero-load
+bound for the **same unit, E2 phase and direction**. A different unit
+may limit each bound. Repeat any row marked `unchecked` before using
+that margin to select mismatch corners. The local checks never replace
+the grid values or add coverage.
 
 ## Which results can be graded
 
@@ -222,6 +257,6 @@ for the serializer never enters the measurements.
   rising `clk_half` edge), not taken from extracted digital timing.
 - Every run starts from a DC operating point. Bias start-up and loop stability
   are not exercised.
-- The largest solver step is UI/32. It was chosen from a one-off NOM
-  comparison with a 10 ps run (edges within 4 ps, levels within 0.27 mV) that
-  was not retained.
+- UI/32 can overstate the zero-load margin. At the 25 MHz unit above,
+  the fastest edge fell from 86.99 ps at UI/32 to 80.36 ps at 5 ps.
+  A single NOM comparison cannot bound solver sensitivity across G135.

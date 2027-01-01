@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -110,14 +111,14 @@ def completed(work, point, request, text=None, attempt="001", job_id="job-a", ou
     run.write_request(work, request, [point], backend)
     unit = (out or work / "out" / request / attempt) / point.unit_id
     unit.mkdir(parents=True, exist_ok=True)
-    name = f"{point.unit_id}.spice"
+    name = f"{point.deck_id}.spice"
     (unit / "pads.raw").write_bytes(synthetic_raw(point, **changes))
     (unit / "scalars.txt").write_text(scalars(point) if text is None else text)
     key = {"deck": name, "engine": "ngspice", "deck_sha256": run.sha256(work / "decks" / name),
            "includes": {bench.DUT_NETLIST: run.sha256(run.DUT)}, "outputs": list(bench.OUTPUTS)}
     result = {"id": point.unit_id, "status": "pass", "exit_code": 0, "timed_out": False,
               "deck": name, "deck_sha256": key["deck_sha256"], "missing_outputs": [],
-              "outputs": list(bench.OUTPUTS)}
+              "outputs": list(bench.OUTPUTS), "stdout_sha256": "1" * 64}
     hashes = {f: run.sha256(unit / f) for f in bench.OUTPUTS}
     evidence = {"record_version": 1, "key": key, "result": result, "output_sha256": hashes}
     row = {**result, "output_sha256": hashes, "include_sha256": key["includes"],
@@ -237,6 +238,31 @@ class Grid(unittest.TestCase):
 
 
 class Deck(unittest.TestCase):
+    def test_local_step_changes_only_tran_maximum_and_keeps_grid_deck(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "execute", return_value=(0, None)) as execute:
+            work = Path(tmp)
+            for rate in bench.RATES_MHZ:
+                point = next(p for p in run.grid_points() if p.rate_mhz == rate and not p.c_load)
+                run.write_request(work, run.grid_request(point), [point], "batch")
+                grid = work / "decks" / f"{point.unit_id}.spice"
+                original = grid.read_text()
+                tran = next(line for line in original.splitlines() if line.startswith("tran "))
+                self.assertEqual(tran.split()[-1], f"{point.ui / 32:.4e}")
+                for step in (20, 10, 5, 2):
+                    with patch.object(sys, "argv", ["run.py", "--work", tmp, "crosscheck", point.unit_id,
+                                                    "--max-step-ps", str(step)]):
+                        self.assertEqual(run.main(), 0)
+                    name = f"xcheck_{point.unit_id}_step{step}ps"
+                    execute.assert_called_with(work, name, "local")
+                    request = json.loads((work / f"{name}.request.json").read_text())
+                    deck = work / request["decks"][0]["deck"]
+                    refined = f"{tran.rsplit(' ', 1)[0]} {step * 1e-12:.4e}"
+                    self.assertEqual(deck.read_text(), original.replace(tran, refined))
+                    self.assertEqual(grid.read_text(), original)
+            loaded = next(p for p in run.grid_points() if p.c_load)
+            with self.assertRaisesRegex(SystemExit, "zero-load"):
+                run.cmd_crosscheck(SimpleNamespace(work=work, unit=loaded.unit_id, max_step_ps=5))
+
     def test_deck_sets_the_point_and_names_no_host_path(self):
         point = bench.Point("ss", -40.0, 1.08, 3.465, rate_mhz=25.0, c_load=0.0,
                             bias="hi", duty="lo")
@@ -604,8 +630,8 @@ class Execution(unittest.TestCase):
                 self.assertEqual(tried, [])
 
     @contextmanager
-    def pending_submit(self, work, only):
-        """Pause a real submit process before it replaces jobs.json, until a second contends."""
+    def pending_submit(self, work, only, *, expect_contention=True):
+        """Pause a real submit process before it replaces jobs.json and probe contention."""
         ctx = multiprocessing.get_context("fork")
         ready, release = ctx.Event(), ctx.Event()
         save, flock = run.save_jobs, fcntl.flock
@@ -635,11 +661,27 @@ class Execution(unittest.TestCase):
             self.assertTrue(ready.wait(10))
             with patch.object(fcntl, "flock", contend):
                 yield
-            self.assertTrue(release.is_set(), "second writer bypassed the lock")
+            self.assertEqual(release.is_set(), expect_contention)
         finally:
             release.set()
             writer.join(10)
         self.assertEqual(writer.exitcode, 0)
+
+    def test_fetch_reads_published_jobs_while_submit_holds_writer_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            args = SimpleNamespace(work=work, only=None, jobs=None, max_in_flight=1)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(args)
+            a, b, *_ = json.loads((work / "manifest.json").read_text())["requests"]
+            run.set_job(work, a, "ready")
+            receipt = SimpleNamespace(returncode=0, stdout='{"status": "submitted", "job_id": "pending"}')
+            with patch.object(run.subprocess, "run", return_value=receipt), \
+                    self.pending_submit(work, [b], expect_contention=False), \
+                    patch.object(run, "execute", return_value=(0, None)) as fetch:
+                self.assertEqual(run.cmd_fetch(args), 0)
+                fetch.assert_called_once_with(work, a, "batch", "--attach", "ready")
+            self.assertEqual(run.load_jobs(work), {a: "ready", b: "pending"})
 
     def test_overlapping_submitters_and_imports_preserve_every_launch(self):
         def klt(argv, **_):
@@ -873,6 +915,7 @@ class Execution(unittest.TestCase):
             "row outputs": (row, lambda d: d["units"][0]["output_sha256"].update({"pads.raw": "0" * 64})),
             "no row outputs": (row, lambda d: d["units"][0].update(output_sha256=None)),
             "row netlist": (row, lambda d: d["units"][0].update(include_sha256={bench.DUT_NETLIST: "0"})),
+            "stdout only": (row, lambda d: d["units"][0].update(stdout_sha256="2" * 64)),
         }
         fleet = {
             "worker stamp": ("unit.json", lambda d: d["worker_pdk"].update(stamp_sha256="0" * 64)),
@@ -880,6 +923,7 @@ class Execution(unittest.TestCase):
             "fleet key models": ("unit.json", late_key),
             "fleet result models": ("unit.json", result),
             "fleet row outputs": local["row outputs"],
+            "fleet stdout only": local["stdout only"],
         }
         for point, cases in ((bench.nominal(), local), (run.grid_points()[0], fleet)):
             request = f"nom_{point.unit_id}" if point.is_nom else run.grid_request(point)
@@ -968,6 +1012,68 @@ class Execution(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "uncommitted"):
                     record.write_record(work, dt.datetime.now(dt.timezone.utc), repo / "records")
                 self.assertFalse((repo / "records").exists())
+
+    def test_collect_identifies_the_fastest_verified_zero_load_unit_at_each_rate(self):
+        def row(unit, rate, load=0, **override):
+            return {"unit": unit, "rate_mhz": rate, "c_load_pf": load, "status": "ok",
+                    "e2a_tr_min_s": 88e-12, "e2a_tf_min_s": 93e-12,
+                    "e2b_tr_min_s": 90e-12, "e2b_tf_min_s": 89e-12, **override}
+
+        tables = {"points": [row("slow", 25), row("fast", 25, e2b_tf_min_s=81e-12),
+                             row("loaded", 25, 1.5, e2b_tf_min_s=72e-12),
+                             row("other", 74.25), row("bad", 74.25, status="error", e2a_tf_min_s=1e-12)],
+                  "crosschecks": [row("local", 25, e2b_tf_min_s=75e-12)]}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "collect", return_value=tables), \
+                patch.object(run, "print") as output:
+            run.cmd_collect(SimpleNamespace(work=Path(tmp)))
+            output.assert_any_call("25 MHz zero load (2/2 verified), fastest UI/32 edge E2(b) fall 81.00 ps at fast")
+            output.assert_any_call("74.25 MHz zero load (1/2 verified), fastest UI/32 edge E2(a) rise 88.00 ps at other")
+
+    def test_record_matches_solver_checks_by_unit_phase_and_direction(self):
+        point, other = [p for p in run.grid_points() if not p.c_load and p.rate_mhz == 25][:2]
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(run, "grid_points", return_value=[point, other]), \
+                patch.object(run, "nominal_points", return_value=[]), \
+                patch.object(record, "git", side_effect=lambda cmd, *_: "a" * 40 if cmd == "rev-parse" else ""):
+            work = Path(tmp)
+            run.cmd_plan(SimpleNamespace(work=work))
+            completed(work, point, run.grid_request(point))
+            # The second unit limits only the reference rise, and has no local check.
+            completed(work, other, run.grid_request(other), edge=200e-12, edges={("c", 15): 140e-12})
+            completed(work, point, f"xcheck_{point.unit_id}")
+            for step, width in ((10, 135e-12), (5, 100e-12)):
+                fine = replace(point, max_step_ps=step)
+                completed(work, fine, f"xcheck_{fine.deck_id}", edges={("c", 60): width})
+            when = dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc)
+            md = record.write_record(work, when, work / "records")
+            summary = json.loads((md.with_suffix("") / "fleet.json").read_text())
+            self.assertEqual(len(summary["reference_checks"]), 3)
+            self.assertEqual(len(summary["fleet_crosschecks"]), 1)  # only the identical deck
+            self.assertEqual(len(record.load_csv(md.with_suffix("") / "points.csv")), 2)
+            local = record.load_csv(md.with_suffix("") / "crosschecks.csv")
+            self.assertEqual([r["max_step_ps"] for r in local], ["", "10", "5"])
+            self.assertEqual([r["missed"] for r in local], ["", "", "E2b_min"])
+            text = md.read_text()
+            self.assertIn(f"crosscheck {point.unit_id} --max-step-ps 5", text)
+            self.assertIn("| 5 ps | E2(b) fall | 60.00 ps | -15.00 ps | E2b_min |", text)
+
+            def bound(phase, direction):
+                return next(line for line in text.splitlines()
+                            if line.startswith(f"| E2({phase}) `t_{direction}` | 25 | 0 |"))
+
+            self.assertIn("**unchecked**", bound("a", "r"))
+            self.assertIn("5 ps (90.00 ps, +15.00 ps)", bound("b", "r"))
+            self.assertIn("10 ps (81.00 ps, +6.00 ps)", bound("b", "f"))
+            self.assertIn("5 ps (60.00 ps, -15.00 ps **missed**)", bound("b", "f"))
+
+            # A mislabeled coarse deck cannot answer a fine request or change the grid.
+            (work / "decks" / f"{fine.deck_id}.spice").write_text(bench.compose(point))
+            tables = run.collect(work, run.attempts(work))
+            self.assertEqual([r["status"] for r in tables["points"]], ["ok", "ok"])
+            self.assertEqual([r["status"] for r in tables["crosschecks"]], ["ok", "ok", "error"])
+            margins = "\n".join(record.margin_table(tables["points"], tables["crosschecks"]))
+            self.assertNotIn("60.00 ps", margins)
+            self.assertIn("10 ps (81.00 ps, +6.00 ps)", margins)
 
     def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
         point, nom = run.grid_points()[0], bench.nominal()
