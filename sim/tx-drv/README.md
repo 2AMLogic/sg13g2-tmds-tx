@@ -56,6 +56,34 @@ nominal bias and 50 % duty, plus one 127-character run at 74.25 MHz and
 | [20270101-100345-6eb99ba](records/20270101-100345-6eb99ba.md) | Five NOM runs and a separate ten-period sf corner check | All six local runs met the measured bounds. Fleet uploads failed before launch, leaving all 2160 grid results missing and section 2.3 margins unknown. |
 | [20270101-093126-b159b52](records/20270101-093126-b159b52.md) | All 2160 grid units on the batch fleet, plus the five NOM units | **Superseded.** The original measurement mixed stimulus intervals, used window means and reported short grid power averages. Do not use these margins for section 2.3 selection. |
 
+## Resume the corrected G135 sweep
+
+The [nine job IDs](g135-20270101.jobs.json) from [PR 22](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/22#issuecomment-8279943891)
+cover 783 planned units. Another 39 requests cover 1377 units, including
+972 with 1.5 pF loads. No corrected grid results have been recorded yet.
+Use the same decks and netlist on a host with the batch submission profile.
+For a fresh work directory, import the IDs before submitting so these nine
+requests do not launch twice.
+
+```sh
+set -e
+python3 sim/tx-drv/run.py plan
+python3 sim/tx-drv/run.py fetch --jobs sim/tx-drv/g135-20270101.jobs.json
+python3 sim/tx-drv/run.py submit
+python3 sim/tx-drv/run.py fetch
+python3 sim/tx-drv/run.py nominal
+python3 sim/tx-drv/run.py crosscheck ff_27c_1.32v_3.135v_f25_c0_bhi_dhi
+python3 sim/tx-drv/run.py collect
+```
+
+Resume at the failed command in the same directory. Keep the updated
+`jobs.json` when changing hosts. Repeat `submit` after capacity refusals
+and `fetch` after download failures. Check the counts
+and investigate any missing or unusable rows before appending the sweep
+with `python3 sim/tx-drv/record.py --supersedes 20270101-100345-6eb99ba`.
+Include any missed or marginal bounds. Recheck the limiting edges with a
+smaller solver step before using their margins for section 2.3.
+
 ## Run it
 
 ```sh
@@ -94,7 +122,13 @@ is accepted. An empty `--only` is refused.
 
 `fetch` downloads the jobs in `jobs.json` that have not been downloaded yet.
 To collect from another host, check out the same bench, run `plan` there and
-pass the launching host's file with `fetch --jobs <file>`.
+pass the launching host's file with `fetch --jobs <file>`. A work directory
+has one process lock for submissions and imports. A second submitter waits
+until the first has saved its launches, then reads the updated list.
+An unknown or repeated request name, an invalid job ID, a conflict with a
+saved ID or an invalid `--only` selection cancels the entire import before
+any download. Use a fresh plan to import a different set of jobs for the
+same requests.
 
 Every execution is published as a new directory `out/<request>/<number>/`
 that is never changed afterwards, including failed ones. `collect` and
@@ -122,6 +156,7 @@ current revision. The reducer reads only the two declared outputs,
 the completion record. Console logs and scratch CSVs supply no measurements.
 
 The executed models must be IHP-Open-PDK v0.3.0 (spec sections 2.1 and 4.1).
+`record.py` requires the model pins, bench code and design to match HEAD.
 A fleet result needs the worker's own PDK stamp to be the one for that
 release, and is refused if klt reports a stamp mismatch. A local result
 needs the SHA-256 of every library it loaded to equal `models-v0.3.0.json`.

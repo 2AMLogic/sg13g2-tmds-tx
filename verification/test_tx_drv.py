@@ -2,11 +2,14 @@
 
 import bisect
 import datetime as dt
+import fcntl
 import json
+import multiprocessing
 import struct
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -509,6 +512,9 @@ class Execution(unittest.TestCase):
             self.assertEqual(run.load_jobs(work), {"one": "job-a"})
             with patch.object(run.subprocess, "run", return_value=refused):
                 self.assertEqual(run.launch(work, "two"), 1)
+            malformed = SimpleNamespace(returncode=0, stdout='{"status": "submitted", "job_id": "../bad"}')
+            with patch.object(run.subprocess, "run", return_value=malformed):
+                self.assertEqual(run.launch(work, "one"), 1)
             self.assertEqual(run.load_jobs(work), {"one": "job-a"})
 
     def test_an_empty_selection_launches_and_fetches_nothing(self):
@@ -569,6 +575,115 @@ class Execution(unittest.TestCase):
                 self.assertEqual(sorted(run.load_jobs(work)), planned)
                 self.assertEqual(submit(), 0)
                 self.assertEqual(tried, [])
+
+    @contextmanager
+    def pending_submit(self, work, only):
+        """Pause a real submit process before it replaces jobs.json, until a second contends."""
+        ctx = multiprocessing.get_context("fork")
+        ready, release = ctx.Event(), ctx.Event()
+        save, flock = run.save_jobs, fcntl.flock
+
+        def pause(work, jobs):
+            ready.set()
+            if not release.wait(10):
+                raise TimeoutError("second process did not reach the ledger")
+            save(work, jobs)
+
+        def first():
+            with patch.object(run, "save_jobs", pause):
+                args = SimpleNamespace(work=work, only=only, max_in_flight=1)
+                raise SystemExit(run.cmd_submit(args))
+
+        def contend(fd, operation):
+            # Probe the real lock so the test never has to guess a sleep duration.
+            try:
+                flock(fd, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                release.set()
+                flock(fd, operation)
+
+        writer = ctx.Process(target=first)
+        writer.start()
+        try:
+            self.assertTrue(ready.wait(10))
+            with patch.object(fcntl, "flock", contend):
+                yield
+            self.assertTrue(release.is_set(), "second writer bypassed the lock")
+        finally:
+            release.set()
+            writer.join(10)
+        self.assertEqual(writer.exitcode, 0)
+
+    def test_overlapping_submitters_and_imports_preserve_every_launch(self):
+        def klt(argv, **_):
+            name = Path(argv[2]).name.removesuffix(".request.json")
+            with (work / "launches").open("a") as log:
+                log.write(name + "\n")
+            return SimpleNamespace(returncode=0, stdout=json.dumps(
+                {"status": "submitted", "job_id": f"new-{name}"}))
+
+        for mode in ("default", "disjoint", "import"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                with patch.object(run, "write_request"):
+                    run.cmd_plan(SimpleNamespace(work=work))
+                a, b, *others = json.loads((work / "manifest.json").read_text())["requests"]
+                existing = {name: f"old-{name}" for name in others}
+                if mode == "default":
+                    existing[b] = "old-b"  # only a remains
+                run.save_jobs(work, existing)
+                first = None if mode == "default" else [a]
+                second = None if mode == "default" else [b]
+                args = SimpleNamespace(work=work, only=second, max_in_flight=1)
+                with patch.object(run.subprocess, "run", klt), self.pending_submit(work, first):
+                    if mode == "import":
+                        args.jobs = work / "import.json"
+                        args.jobs.write_text(json.dumps({b: f"new-{b}"}))
+                        with patch.object(run, "execute", return_value=(0, None)):
+                            self.assertEqual(run.cmd_fetch(args), 0)
+                    else:
+                        self.assertEqual(run.cmd_submit(args), 0)
+                expected = {**existing, a: f"new-{a}"}
+                if mode != "default":
+                    expected[b] = f"new-{b}"
+                self.assertEqual(run.load_jobs(work), expected)
+                self.assertEqual((work / "launches").read_text().splitlines(),
+                                 [a, b] if mode == "disjoint" else [a])
+
+    def test_invalid_import_or_selection_never_updates_jobs_or_calls_klt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, "run") as proc:
+            work = Path(tmp)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(SimpleNamespace(work=work))
+            a, b, c, *_ = json.loads((work / "manifest.json").read_text())["requests"]
+            ledger, source = work / "jobs.json", work / "import.json"
+            original = json.dumps({a: "accepted"})
+            ledger.write_text(original)
+            valid = json.dumps({b: "new"})
+            invalid = ["{", "null", "[]", json.dumps({b: "new", "../other": "job"}),
+                       json.dumps({b: "new", a: "stale"}), f'{{"{b}": "one", "{b}": "two"}}']
+            invalid += [json.dumps({b: "new", c: bad}) for bad in
+                        ("", " ", "two words", "../job", "--flag", None, 12, True, [], {})]
+            for data, only in ([(text, None) for text in invalid] +
+                               [(valid, selection) for selection in ([], [c], [b, b], ["other"])]):
+                with self.subTest(data=data, only=only):
+                    source.write_text(data)
+                    with self.assertRaises(SystemExit):
+                        run.cmd_fetch(SimpleNamespace(work=work, jobs=source, only=only, max_in_flight=1))
+                    self.assertEqual(ledger.read_text(), original)
+                    proc.assert_not_called()
+
+    def test_corrupt_saved_jobs_cannot_select_requests(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, "run") as proc:
+            work = Path(tmp)
+            with patch.object(run, "write_request"):
+                run.cmd_plan(SimpleNamespace(work=work))
+            for jobs in ({"../escape": "job"}, {"f25_c0_bhi_dhi": ""}):
+                (work / "jobs.json").write_text(json.dumps(jobs))
+                for command in (run.cmd_submit, run.cmd_fetch):
+                    with self.subTest(command=command, jobs=jobs), self.assertRaises(SystemExit):
+                        command(SimpleNamespace(work=work, only=None, jobs=None, max_in_flight=1))
+                    proc.assert_not_called()
 
     def test_fetch_attaches_each_launched_job_once(self):
         name = "f25_c0_bhi_dhi"
@@ -691,6 +806,29 @@ class Execution(unittest.TestCase):
                     data["units"][0]["host_resolved_files"] = files
                     path.write_text(json.dumps(data))
                     self.assertEqual(collect_one(work, point, request)["status"], "error")
+
+    def test_record_refuses_uncommitted_model_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            pins = repo / run.MODEL_PINS_PATH.relative_to(run.REPO)
+            pins.parent.mkdir(parents=True)
+            pins.write_bytes(run.MODEL_PINS_PATH.read_bytes())
+            with patch.object(record, "REPO", repo):
+                record.git("init", "-q")
+                record.git("add", str(pins))
+                record.git("-c", "user.name=test", "-c", "user.email=test@example.org",
+                           "commit", "--no-gpg-sign", "-qm", "pin models")
+                work = repo / "work"
+                work.mkdir()
+                with patch.object(run, "write_request"):
+                    run.cmd_plan(SimpleNamespace(work=work))
+                pins.write_text(json.dumps({**run.MODEL_PINS, "cornerMOSlv.lib": "0" * 64}))
+                with self.assertRaisesRegex(SystemExit, "uncommitted"):
+                    record.write_record(work, dt.datetime.now(dt.timezone.utc), repo / "records")
+                record.git("add", str(pins))
+                with self.assertRaisesRegex(SystemExit, "uncommitted"):
+                    record.write_record(work, dt.datetime.now(dt.timezone.utc), repo / "records")
+                self.assertFalse((repo / "records").exists())
 
     def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
         point, nom = run.grid_points()[0], bench.nominal()

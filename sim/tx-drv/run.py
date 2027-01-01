@@ -15,14 +15,17 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fcntl
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +44,8 @@ JOB_TIMEOUT_S = 2400
 PDK_VERSION = "0.3.0"
 PDK_STAMP_SHA256 = hashlib.sha256(PDK_VERSION.encode()).hexdigest()
 # SHA-256 of every ngspice library the decks reach, taken from the upstream v0.3.0 tag.
-MODEL_PINS = json.loads((HERE / f"models-v{PDK_VERSION}.json").read_text())
+MODEL_PINS_PATH = HERE / f"models-v{PDK_VERSION}.json"
+MODEL_PINS = json.loads(MODEL_PINS_PATH.read_text())
 EXTREMES = (("lo", "lo"), ("lo", "hi"), ("hi", "lo"), ("hi", "hi"))
 
 
@@ -152,12 +156,42 @@ def execute(work: Path, name: str, backend: str, *extra: str) -> tuple[int, Path
     return abs(code), attempt
 
 
-JOBS_LOCK = threading.Lock()
+def valid_job_id(value) -> bool:
+    """klt batch id alphabet, with no option or relative-path prefix."""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) is not None
+
+
+def read_jobs(path: Path) -> dict[str, str]:
+    def unique(pairs):
+        jobs = dict(pairs)
+        if len(jobs) != len(pairs):
+            raise SystemExit(f"{path}: duplicate request name")
+        return jobs
+
+    try:
+        jobs = json.loads(path.read_text(), object_pairs_hook=unique)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot read jobs from {path}: {exc}") from exc
+    if not isinstance(jobs, dict):
+        raise SystemExit(f"{path}: expected a mapping of requests to job ids")
+    for name, job_id in jobs.items():
+        if not valid_job_id(job_id):
+            raise SystemExit(f"{path}: invalid job id for {name!r}")
+    return jobs
 
 
 def load_jobs(work: Path) -> dict[str, str]:
     path = work / "jobs.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+    return read_jobs(path) if path.exists() else {}
+
+
+def save_jobs(work: Path, jobs: dict[str, str]) -> None:
+    partial = work / "jobs.json.partial"
+    partial.write_text(json.dumps(jobs, indent=1, sort_keys=True) + "\n")
+    partial.replace(work / "jobs.json")
+
+
+JOBS_LOCK = threading.Lock()  # sibling launch threads share the process lock
 
 
 def set_job(work: Path, name: str, job_id: str) -> None:
@@ -165,9 +199,7 @@ def set_job(work: Path, name: str, job_id: str) -> None:
     with JOBS_LOCK:
         jobs = load_jobs(work)
         jobs[name] = job_id
-        partial = work / "jobs.json.partial"
-        partial.write_text(json.dumps(jobs, indent=1, sort_keys=True) + "\n")
-        partial.replace(work / "jobs.json")
+        save_jobs(work, jobs)
 
 
 def launch(work: Path, name: str) -> int:
@@ -189,7 +221,7 @@ def launch(work: Path, name: str) -> int:
         job_id = receipt["job_id"] if receipt["status"] == "submitted" else None
     except (ValueError, KeyError, TypeError):
         job_id = None
-    if done.returncode or not job_id:
+    if done.returncode or not valid_job_id(job_id):
         print(name, "not launched, exit", done.returncode, flush=True)
         return abs(done.returncode) or 1
     set_job(work, name, job_id)
@@ -201,47 +233,59 @@ def cmd_nominal(args) -> int:
     return max(execute(args.work, f"nom_{p.unit_id}", "local")[0] for p in nominal_points())
 
 
-def selected(args) -> list[str] | None:
-    """The requests named by --only, or None without it. An empty --only is refused."""
-    planned = json.loads((args.work / "manifest.json").read_text())["requests"]
-    if planned != sorted({grid_request(p) for p in grid_points()}):
-        raise SystemExit("batch plan differs from this revision")
-    if args.only is None:
-        return None
-    if not args.only or len(args.only) != len(set(args.only)) or not set(args.only) <= set(planned):
-        raise SystemExit("--only needs one or more distinct planned request names")
-    return args.only
+@contextmanager
+def locked_plan(args):
+    """Serialize job selection, launches and imports across processes for this plan."""
+    # Lock a stable inode: each accepted launch replaces jobs.json.
+    with (args.work / "jobs.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        planned = json.loads((args.work / "manifest.json").read_text())["requests"]
+        if planned != sorted({grid_request(p) for p in grid_points()}):
+            raise SystemExit("batch plan differs from this revision")
+        only = args.only
+        if only is not None and (not only or len(only) != len(set(only)) or not set(only) <= set(planned)):
+            raise SystemExit("--only needs one or more distinct planned request names")
+        jobs = load_jobs(args.work)
+        if unknown := jobs.keys() - set(planned):
+            raise SystemExit(f"unplanned requests in jobs.json: {sorted(unknown)}")
+        yield planned, jobs
 
 
 def cmd_submit(args) -> int:
     """Launch the requests that have no job yet. --only relaunches the ones it names."""
-    names = selected(args)
-    if names is None:
-        planned = json.loads((args.work / "manifest.json").read_text())["requests"]
-        jobs = load_jobs(args.work)
-        names = [name for name in planned if name not in jobs]
-    if not names:
-        print("every request already has a job")
-        return 0
-    with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
-        return max(pool.map(lambda name: launch(args.work, name), names))
+    with locked_plan(args) as (planned, jobs):
+        names = args.only if args.only is not None else [name for name in planned if name not in jobs]
+        if not names:
+            print("every request already has a job")
+            return 0
+        with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
+            return max(pool.map(lambda name: launch(args.work, name), names))
 
 
 def cmd_fetch(args) -> int:
     """Download each launched job once. --jobs adopts job ids launched from another host."""
-    if args.jobs:
-        for name, job_id in json.loads(args.jobs.read_text()).items():
-            set_job(args.work, name, job_id)
-    jobs, published = load_jobs(args.work), attempts(args.work)
-    names = selected(args)
+    with locked_plan(args) as (planned, jobs):
+        if args.jobs:
+            imported = read_jobs(args.jobs)
+            if unknown := imported.keys() - set(planned):
+                raise SystemExit(f"unplanned requests in {args.jobs}: {sorted(unknown)}")
+            for name, job_id in imported.items():
+                if name in jobs and jobs[name] != job_id:
+                    raise SystemExit(f"{name} already has a different job in this plan")
+            jobs.update(imported)
+        names = args.only
+        if names is not None and (missing := set(names) - jobs.keys()):
+            raise SystemExit(f"no launched job for {sorted(missing)}")
+        if args.jobs:
+            save_jobs(args.work, jobs)
+    # Download the selected snapshot without holding up new submissions.
     if names is None:
+        published = attempts(args.work)
         names = [name for name, job_id in sorted(jobs.items())
                  if name not in published or published[name].job_id != job_id]
     if not names:
         print("no launched job left to fetch")
         return 0
-    if not set(names) <= set(jobs):
-        raise SystemExit(f"no launched job for {sorted(set(names) - set(jobs))}")
     with ThreadPoolExecutor(max_workers=args.max_in_flight) as pool:
         return max(pool.map(
             lambda name: execute(args.work, name, "batch", "--attach", jobs[name])[0], names))

@@ -362,7 +362,8 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
     netlist_sha = run.sha256(run.DUT)
     if manifest["dut_netlist_sha256"] != netlist_sha:
         raise SystemExit("the decks in the work directory were planned from a different netlist")
-    if git("status", "--porcelain", "--", "design", "sim/tx-drv/bench.py", "sim/tx-drv/reduce.py",
+    if git("status", "--porcelain", "--", "design", str(run.MODEL_PINS_PATH.relative_to(run.REPO)),
+           "sim/tx-drv/bench.py", "sim/tx-drv/reduce.py",
            "sim/tx-drv/run.py", "sim/tx-drv/reference.py", "sim/tx-drv/waveform.py", "sim/tx-drv/record.py"):
         raise SystemExit("design or bench has uncommitted changes; commit before recording")
     sha = git("rev-parse", "HEAD")
