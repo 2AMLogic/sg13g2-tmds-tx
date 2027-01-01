@@ -75,3 +75,11 @@ including with a host `spinit` that preloads working libraries. It also checks
 that configuration and usage errors are reported before any model probe.
 
 [Recorded switching samples, full selftest grid and preflight outcomes](../verification/records/20261230-e157f67.md)
+
+## TX output path bench
+
+The four-lane output path schematic in `design/` has its own bench: G135 at two
+pixel rates, two loads, and both extremes of bias and clock duty, run as
+`klt sim` deck lists on the batch fleet. It does not use `sim/harness/`, whose
+corner grid has one supply axis.
+[Bench, grading rules and records](tx-drv/README.md)

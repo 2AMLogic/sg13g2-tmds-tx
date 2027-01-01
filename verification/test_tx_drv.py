@@ -11,6 +11,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "sim" / "tx-drv"))
 
 import bench  # noqa: E402
+import record  # noqa: E402
 import reduce  # noqa: E402
 import reference  # noqa: E402
 import run  # noqa: E402
@@ -239,6 +240,60 @@ class Reference(unittest.TestCase):
                 # V_d of two skewed trapezoids: 20-80 % spans 0.6 of (edge + skew)
                 self.assertLess(abs(got["edge_max_s"] - 0.6 * (edge + skew)), 0.1 * edge)
                 self.assertTrue(math.isfinite(got["edge_min_s"]))
+
+
+class Record(unittest.TestCase):
+    """The record's tables account for every requested unit and hide no miss."""
+
+    def rows(self):
+        points = [p for p in run.grid_points() if p.cond_id == "f74p25_c1p5p_blo_dlo"]
+        outputs = {0: ideal_output(points[0]),
+                   1: ideal_output(points[1], swing=0.3),                 # misses E1
+                   2: ideal_output(points[2]).replace("DONE\n", "")}      # killed run
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for index, text in outputs.items():
+                unit = run.unit_dir(work, points[index], points[index].cond_id)
+                unit.mkdir(parents=True)
+                (unit / "stdout.bin").write_text(text)
+            rows = [run.collect_point(work, point, point.cond_id) for point in points]
+            run.write_csv(work / "points.csv", rows)
+            return points, record.load_csv(work / "points.csv")
+
+    def test_every_requested_unit_is_counted_once(self):
+        points, rows = self.rows()
+        self.assertEqual([r["status"] for r in rows[:3]], ["ok", "ok", "error"])
+        self.assertTrue(all(r["status"] == "missing" for r in rows[3:]))
+        for key in ("E1_low", "E1_diff", "E2b_min", "E3", "R2_duty"):
+            tally = record.counts(rows, key)
+            self.assertEqual(sum(tally.values()), len(points))
+            self.assertEqual(tally["no result"], len(points) - 2)
+        table = record.condition_table(rows, {})
+        self.assertIn("| 135 | 2 | 1 | 132 | 1 |", table[2])
+        self.assertIn("no report returned", table[2])
+
+    def test_a_missed_bound_is_printed_as_missed_with_its_worst_unit(self):
+        points, rows = self.rows()
+        self.assertEqual(record.counts(rows, "E1_low"),
+                         {"met": 1, "marginal": 0, "missed": 1, "no result": 133})
+        e1_low = record.bound_rows(rows, 74.25)[0]
+        self.assertIn(f"min 300.0 mV (`{points[1].unit_id}`)", e1_low)
+        self.assertTrue(e1_low.endswith("| 1 | 0 | 1 | 133 |"))
+        breakdown = "\n".join(record.missed_breakdown(rows))
+        self.assertIn("**E1_low missed** at 74.25 MHz, 1.5 pF: 1 units", breakdown)
+        self.assertIn("**E1_diff missed**", breakdown)
+
+    def test_bounds_with_no_returned_unit_say_so(self):
+        _, rows = self.rows()
+        at_25 = record.bound_rows(rows, 25.0)
+        self.assertTrue(all("no result" in line for line in at_25))
+        zero_load = [line for line in record.bound_rows(rows, 74.25) if "| 0 |" in line[:90]]
+        self.assertEqual(len(zero_load), 2)
+        self.assertTrue(all("no result" in line for line in zero_load))
+
+    def test_record_id_shape_rejects_paths(self):
+        self.assertTrue(record.RECORD_ID_RE.match("20270101-084737-fd1ef71"))
+        self.assertFalse(record.RECORD_ID_RE.match("../20270101-084737-fd1ef71"))
 
 
 if __name__ == "__main__":
