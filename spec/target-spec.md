@@ -1,6 +1,6 @@
 # sg13g2-tmds-tx target specification
 
-Status: proposed
+Status: RATIFIED
 
 Rationale, changes from the README draft, source revisions and open evidence are
 in [`decision-records/DR-0001-target-spec.md`](decision-records/DR-0001-target-spec.md).

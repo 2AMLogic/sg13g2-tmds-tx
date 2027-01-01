@@ -1,11 +1,13 @@
 # DR-0001: target specification
 
-Status: proposed
+Status: RATIFIED
 
-Covers [`../target-spec.md`](../target-spec.md) (issue #1). It changes spec rows
-and bounds, so it needs both an EE review and a market review, by reviewers who
-authored neither the PR nor the design, on the same head; the operator's role is
-a 24-hour post-merge veto. Ratification has not happened.
+This decision adopts the full [target specification](../target-spec.md)
+proposed in [PR #4](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4).
+It takes effect when the ratifying PR merges with both review keys satisfied
+on its final head. The EE and market reviewers must be distinct and must have
+authored neither the PR nor the design. A new push requires both reviews again.
+The operator has a 24-hour post-merge veto.
 
 ## Source revisions
 
@@ -18,7 +20,7 @@ a 24-hour post-merge veto. Ratification has not happened.
 
 ## Changes from the README draft
 
-| # | Draft | Proposed | Why | Direction |
+| # | Draft | Ratified | Why | Direction |
 |---|---|---|---|---|
 | 1 | Total active power `≤ 110 mW`, stretch `≤ 80 mW`, at `tt`, 27 °C | `P_VDD1V2 + P_AVCC ≤ 160 mW`, stretch `≤ 145 mW`, boundary in §5 | See below | **relaxed** |
 | 2 | "250 Mb/s to 742.5 Mb/s per lane (3 data + 1 clock)" | the rate is for data lanes; the clock lane runs at `f_pix` | a DVI forwarded clock is one period per character | clarification |
@@ -43,7 +45,7 @@ stretch is below the delivered figure at any legal swing.
 
 Options considered:
 
-1. **Delivered power, 160 mW (proposed).** Measurable at the supply pins, and
+1. **Delivered power, 160 mW (selected).** Measurable at the supply pins, and
    what a board has to provide. The 28 mW core-and-bias allowance has no
    simulation behind it.
 2. **On-die dissipation, about 140 mW.** Better for thermal budgeting, but needs
@@ -53,7 +55,9 @@ Options considered:
 4. **Keep 110 mW by running about 8 mA.** Rejected: on-die reading only, with
    the swing at its floor and no margin over corners.
 
-The market reviewer should say whether 160 mW is acceptable for the product.
+The proposal's market review accepted 160 mW as a supply budget for the macro.
+P1 grades NOM only. The implementation must also report power across G135 so
+integrators can see the draw at other corners. [Market review of `165423a`](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4#issuecomment-8252204422)
 
 ## Other decisions
 
@@ -90,6 +94,12 @@ The market reviewer should say whether 160 mW is acceptable for the product.
 - **E1/E2 measure settled levels**, so overshoot does not inflate swing; SOA
   still sees the overshoot.
 
+The EE review of the final proposal asked which mismatch criterion governs.
+Section 2.3 requires zero failures in 300 samples and a margin of at least
+three sample standard deviations at each bound. The review also asked where
+digital and custom timing paths meet. The T1 implementation evidence must
+identify those paths under §3.1. [EE review of `165423a`](https://github.com/2AMLogic/sg13g2-tmds-tx/pull/4#issuecomment-8252257496)
+
 ## Product limitations (market review of head `a78a331`)
 
 - The 74.25 MHz (720p60) ceiling is below DVI single link's 165 MHz.
@@ -117,7 +127,8 @@ pair is a harness fixture, not the pad driver. The items below are still missing
   captures, timing, power, area, DRC and LVS reports. No pad driver,
   pre-driver or layout exists, so that evidence cannot be supplied with this
   target spec; every such row stays unmet until its evidence is recorded.
-- A qualified HV junction reverse limit, without which S4 cannot close.
+- For any HV junction with reverse bias above 1.6 V, S4 stays open until a
+  decision record cites a qualified operating limit covering that bias.
 - Confirmation from IHP, or an EE disposition, of: the conflict between [PS] and
   [MC]; HV limits at −40 and 125 °C (the 3.3 V statement is at 27 °C); HV
   `V_DS`, `V_GD` and junction operating limits; hot-carrier, TDDB and NBTI
