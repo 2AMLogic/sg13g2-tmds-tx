@@ -1327,6 +1327,39 @@ class Execution(unittest.TestCase):
                 "  lo for E2(b) rise, E2(b) fall",
             ])
 
+    def test_recheck_includes_the_other_duty_even_when_one_limits_every_bound(self):
+        high = bench.Point("ff", 27, 1.32, 3.135, c_load=0, bias="hi", duty="hi")
+        low = replace(high, duty="lo")
+        edges = dict.fromkeys(run.EDGE_MINIMA, 85e-12)
+        winner = dict(unit=high.unit_id, rate_mhz=high.rate_mhz, c_load_pf=0, status="ok", **edges)
+        other = dict(winner, unit=low.unit_id, status="missing")
+        rows = [winner, other]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "collect", return_value={"points": rows}), \
+                patch.object(run, "print") as output:
+            def listed():
+                output.reset_mock()
+                run.cmd_collect(SimpleNamespace(work=Path(tmp), workers=1))
+                return [args[0].split()[0] for args, _ in output.call_args_list if args[0].startswith("  ")]
+
+            self.assertEqual(listed(), [high.unit_id, low.unit_id])
+            output.assert_any_call("Zero-load units to recheck (provisional)")
+            other.update(status="ok", e2b_tf_min_s=82e-12)
+            self.assertEqual(listed(), [high.unit_id, low.unit_id])  # no duplicate when both limit
+
+        def rise(*checks):
+            return next(line for line in record.margin_table(rows, list(checks))
+                        if line.startswith("| E2(a) `t_r` | 74.25 | 0 |"))
+
+        fine = dict(winner, max_step_ps=5)
+        peer = dict(other, max_step_ps=5)
+        for unmatched in ([], [dict(peer, status="error")], [dict(peer, max_step_ps=4)],
+                          [dict(peer, unit=replace(low, bias="lo").unit_id)]):
+            with self.subTest(unmatched=unmatched):
+                self.assertIn(f"5 ps **unchecked** for `{low.unit_id}`", rise(fine, *unmatched))
+        self.assertIn(f"4 ps **unchecked** for `{high.unit_id}`", rise(fine, peer, dict(peer, max_step_ps=4)))
+        self.assertNotIn("unchecked", rise(fine, peer))
+        self.assertIn("limiting unit changed", rise(fine, dict(peer, e2a_tr_min_s=80e-12)))
+
     def test_record_matches_solver_checks_by_unit_phase_and_direction(self):
         point, other = [p for p in run.grid_points() if not p.c_load and p.rate_mhz == 25][:2]
         with tempfile.TemporaryDirectory() as tmp, \

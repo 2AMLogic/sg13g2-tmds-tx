@@ -634,6 +634,13 @@ def limiting_row(good: list[dict], column: str, sign: int) -> dict:
     return pick(good, key=lambda row: float(row[column]))
 
 
+def zero_load_duty_partners() -> dict[str, str]:
+    """Pair planned units even if one duty has no fleet result yet."""
+    opposite = {"lo": "hi", "hi": "lo"}
+    return {p.unit_id: replace(p, duty=opposite[p.duty]).unit_id
+            for p in grid_points() if not p.c_load}
+
+
 def cmd_collect(args) -> int:
     tables = collect(args.work, attempts(args.work), args.workers)
     for label, table in tables.items():
@@ -644,6 +651,7 @@ def cmd_collect(args) -> int:
         print(label, counts)
     # A unit can limit one phase or direction without having the fastest
     # edge overall. Select all four bounds before rounding or deduplicating.
+    partners = zero_load_duty_partners()
     for rate in bench.RATES_MHZ:
         zero = [r for r in tables["points"] if r["rate_mhz"] == rate and not r["c_load_pf"]]
         good = [r for r in zero if r["status"] == "ok"]
@@ -659,6 +667,9 @@ def cmd_collect(args) -> int:
             print("Zero-load units to recheck" + (" (provisional)" if len(good) < len(zero) else ""))
             for unit, labels in limits.items():
                 print(f"  {unit} for {', '.join(labels)}")
+                # A finer step can reverse which clock duty is faster.
+                if (other := partners.get(unit)) and other not in limits:
+                    print(f"  {other} for the other clock duty")
     return 0
 
 

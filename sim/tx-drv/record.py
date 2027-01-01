@@ -164,6 +164,7 @@ def section_2_3_bounds() -> list[tuple]:
 def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]:
     """The returned unit with the smallest margin for each section 2.3 bound."""
     fine = [r for r in local or [] if r.get("max_step_ps")]
+    partners = run.zero_load_duty_partners()
     lines = [("| Bound | Rate (MHz) | C_load | Limit | UI/32 value | Margin | Limiting unit | Returned | "
               "Finer step (edge, margin) |"),
              "|---|---|---|---|---|---|---|---|---|"]
@@ -181,26 +182,33 @@ def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]
         # Match both the physical unit and this bound's phase and direction.
         refined = []
         if not loaded:
-            matches = [r for r in fine if r["unit"] == worst["unit"]]
-            for check in matches:
+            other = partners.get(worst["unit"])
+            matches = {r["max_step_ps"]: r for r in fine if r["unit"] == worst["unit"]}
+            steps = {r["max_step_ps"] for r in fine if r["unit"] in (worst["unit"], other)}
+            for step in sorted(steps, key=float, reverse=True):
+                if step not in matches:
+                    refined.append(f"{step} ps **unchecked** for `{worst['unit']}`")
+                    continue
+                check = matches[step]
                 if check["status"] != "ok":
-                    refined.append(f"{check['max_step_ps']} ps (**{check['status']}**, no grade)")
+                    refined.append(f"{step} ps (**{check['status']}**, no grade) **unchecked**")
                     continue
                 edge = value(check, column)
                 margin = (edge - limit) * scale
-                refined.append(f"{check['max_step_ps']} ps ({edge * scale:.2f} ps, "
+                refined.append(f"{step} ps ({edge * scale:.2f} ps, "
                                f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
                 # UI/32 picks the unit to recheck, but another unit can be faster at this step.
-                peers = [r for r in ok_rows(select(fine, rate, loaded))
-                         if r["max_step_ps"] == check["max_step_ps"]]
+                peers = [r for r in ok_rows(select(fine, rate, loaded)) if r["max_step_ps"] == step]
+                if other and not any(r["unit"] == other for r in peers):
+                    refined.append(f"{step} ps **unchecked** for `{other}`")
                 fastest = run.limiting_row(peers, column, sign)
                 if value(fastest, column) < edge:
                     edge = value(fastest, column)
                     margin = (edge - limit) * scale
-                    refined.append(f"**limiting unit changed** at {check['max_step_ps']} ps to "
+                    refined.append(f"**limiting unit changed** at {step} ps to "
                                    f"`{fastest['unit']}` ({edge * scale:.2f} ps, "
                                    f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
-            if not ok_rows(matches):
+            if not steps:
                 refined.append("**unchecked**")
         detail = "<br>".join(refined) or "—"
         lines.append(f"{head}{seen * scale:.2f} {unit} | {sign * (seen - limit) * scale:.2f} {unit} | "
@@ -557,8 +565,9 @@ def write_record(work: Path, when: dt.datetime, out_root: Path,
                   "returned than were planned.** ")
                + "The final column gives local checks of the same bound at the fleet's limiting "
                "unit. UI/32 can overstate the margin, and another checked unit can be faster at "
-               "the same finer step. Those rows say **limiting unit changed**. Recheck any "
-               "unchecked zero-load limit before selecting Monte Carlo corners."), "",
+               "the same finer step. Those rows say **limiting unit changed**. A check at "
+               "only one clock duty leaves the other duty **unchecked** at that step. "
+               "Recheck both duties before selecting Monte Carlo corners."), "",
                *margin_table(rows, local), ""]
     else:
         md += ["No verified fleet result. No G135 bound can be assessed.", ""]

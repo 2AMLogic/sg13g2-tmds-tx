@@ -111,7 +111,8 @@ Two workers do not help there. Do not run local simulations during
 
 Investigate any missing or unusable rows. At each rate, `collect` lists
 the units that limit the four zero-load bounds (rise and fall in each
-of E2(a) and E2(b)). Check for 540 of 540 verified zero-load units at
+of E2(a) and E2(b)) and the other clock duty at each limiting point.
+Check for 540 of 540 verified zero-load units at
 each rate, then [repeat every listed unit at finer steps](#check-the-solver-step).
 The list is provisional while any zero-load result at that rate is missing
 or unusable.
@@ -216,7 +217,9 @@ python3 sim/tx-drv/run.py collect
 ```
 
 For the grid, use the full list printed by `collect` at both rates.
-It selects each bound before rounding and groups the bounds by unit.
+It selects each bound before rounding, groups the bounds by unit and
+includes both duties once per point and bias. A unit listed only for
+the other clock duty contributes no additional grid result.
 Checking only the fastest edge at a rate can leave other bounds unchecked.
 Steps of 20, 10 and 2 ps are also available. At 25 MHz and 53 % duty,
 ngspice 47 aborted the 2 ps check at 489.4 ns. The incomplete trace gets
@@ -231,8 +234,9 @@ bound for the **same unit, E2 phase and direction**. If another checked
 unit is faster at the same step, the row says **limiting unit changed**
 and names it. Check both clock duties at each limiting point, because
 the faster duty can change with the step. A different unit
-may limit each bound. Repeat any row marked `unchecked` before using
-that margin to select mismatch corners. The local checks never replace
+may limit each bound. A missing or failed check at either duty leaves
+that step marked `unchecked`. Repeat such checks before using that
+margin to select mismatch corners. The local checks never replace
 the grid values or add coverage.
 
 ## Which results can be graded
