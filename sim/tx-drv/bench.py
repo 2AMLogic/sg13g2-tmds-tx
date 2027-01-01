@@ -49,7 +49,7 @@ OUTPUTS = ("pads.raw", "scalars.txt")
 PRBS_OFFSETS = {"0": 0, "1": 41, "2": 83}   # each data lane starts elsewhere
 FIRST_BIT = 10          # bit 10 opens the first ones plateau
 TMAX_UI_FRACTION = 1.0 / 32.0
-CHECK_STEPS_PS = (20, 10, 5, 2)  # local zero-load solver checks, coarse to fine
+CHECK_STEPS_PS = (20, 10, 5, 4, 2)  # local zero-load solver checks, coarse to fine
 
 
 @dataclass(frozen=True)

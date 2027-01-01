@@ -248,7 +248,7 @@ class Deck(unittest.TestCase):
                 original = grid.read_text()
                 tran = next(line for line in original.splitlines() if line.startswith("tran "))
                 self.assertEqual(tran.split()[-1], f"{point.ui / 32:.4e}")
-                for step in (20, 10, 5, 2):
+                for step in (20, 10, 5, 4, 2):
                     with patch.object(sys, "argv", ["run.py", "--work", tmp, "crosscheck", point.unit_id,
                                                     "--max-step-ps", str(step)]):
                         self.assertEqual(run.main(), 0)
@@ -1073,7 +1073,12 @@ class Execution(unittest.TestCase):
             self.assertEqual([r["status"] for r in tables["crosschecks"]], ["ok", "ok", "error"])
             margins = "\n".join(record.margin_table(tables["points"], tables["crosschecks"]))
             self.assertNotIn("60.00 ps", margins)
+            self.assertIn("5 ps (**error**, no grade)", margins)
             self.assertIn("10 ps (81.00 ps, +6.00 ps)", margins)
+            failed = tables["crosschecks"][-1]
+            line = next(line for line in record.margin_table(tables["points"], [failed])
+                        if line.startswith("| E2(b) `t_f` | 25 | 0 |"))
+            self.assertIn("**unchecked**", line)
 
     def test_record_revalidates_the_execution_and_ignores_forged_csv(self):
         point, nom = run.grid_points()[0], bench.nominal()

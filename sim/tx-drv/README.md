@@ -164,7 +164,7 @@ units identified in review can be checked with
 for unit in ff_27c_1.32v_3.135v_f25_c0_bhi_dhi ff_27c_1.32v_3.135v_f74p25_c0_bhi_dhi
 do
     python3 sim/tx-drv/run.py crosscheck "$unit"
-    for step in 20 10 5 2
+    for step in 20 10 5 4
     do
         python3 sim/tx-drv/run.py crosscheck "$unit" --max-step-ps "$step"
     done
@@ -173,7 +173,9 @@ python3 sim/tx-drv/run.py collect
 ```
 
 Use the units printed by `collect` if a later result changes either
-minimum. Each step has its own request, deck, attempt history and
+minimum. A 2 ps step is also available. At 25 MHz, ngspice 47 aborted
+that check at 489.4 ns. The incomplete trace gets an error and no grade.
+Each step has its own request, deck, attempt history and
 `crosschecks.csv` row. A blank `max_step_ps` means UI/32. Only an
 identical deck enters the local versus fleet comparison.
 

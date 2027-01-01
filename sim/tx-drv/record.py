@@ -163,7 +163,7 @@ def section_2_3_bounds() -> list[tuple]:
 
 def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]:
     """The returned unit with the smallest margin for each section 2.3 bound."""
-    fine = [r for r in ok_rows(local or []) if r.get("max_step_ps")]
+    fine = [r for r in local or [] if r.get("max_step_ps")]
     lines = [("| Bound | Rate (MHz) | C_load | Limit | UI/32 value | Margin | Limiting unit | Returned | "
               "Same unit at finer step (edge, margin) |"),
              "|---|---|---|---|---|---|---|---|---|"]
@@ -181,14 +181,18 @@ def margin_table(rows: list[dict], local: list[dict] | None = None) -> list[str]
         # Match both the physical unit and this bound's phase and direction.
         refined = []
         if not loaded:
-            for check in fine:
-                if check["unit"] != worst["unit"]:
+            matches = [r for r in fine if r["unit"] == worst["unit"]]
+            for check in matches:
+                if check["status"] != "ok":
+                    refined.append(f"{check['max_step_ps']} ps (**{check['status']}**, no grade)")
                     continue
                 edge = value(check, column)
                 margin = (edge - limit) * scale
                 refined.append(f"{check['max_step_ps']} ps ({edge * scale:.2f} ps, "
                                f"{margin:+.2f} ps{' **missed**' if margin < 0 else ''})")
-        detail = "<br>".join(refined) or ("—" if loaded else "**unchecked**")
+            if not ok_rows(matches):
+                refined.append("**unchecked**")
+        detail = "<br>".join(refined) or "—"
         lines.append(f"{head}{seen * scale:.2f} {unit} | {sign * (seen - limit) * scale:.2f} {unit} | "
                      f"`{worst['unit']}` | {tail} {detail} |")
     return lines
