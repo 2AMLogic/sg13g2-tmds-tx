@@ -1,0 +1,132 @@
+** klt-netlist-inputs: {"pdk_variant": "ihp-sg13g2", "rcfile": "xschemrc", "xschem_version": "3.4.7"}
+** sch_path: design/tmds_tx_drv.sch
+.subckt tmds_tx_drv ck d0_0 d1_0 d0_1 d1_1 d0_2 d1_2 d0_c d1_c vref rext avcc vdd vss tx0p tx0n tx1p tx1n tx2p tx2n txcp txcn
+*.ipin ck
+*.ipin d0_0
+*.ipin d1_0
+*.ipin d0_1
+*.ipin d1_1
+*.ipin d0_2
+*.ipin d1_2
+*.ipin d0_c
+*.ipin d1_c
+*.ipin vref
+*.iopin rext
+*.iopin avcc
+*.iopin vdd
+*.iopin vss
+*.opin tx0p
+*.opin tx0n
+*.opin tx1p
+*.opin tx1n
+*.opin tx2p
+*.opin tx2n
+*.opin txcp
+*.opin txcn
+xlane0 d0_0 d1_0 ck vcasc vbn vbl vdd vss tx0p tx0n tmds_lane
+xlane1 d0_1 d1_1 ck vcasc vbn vbl vdd vss tx1p tx1n tmds_lane
+xlane2 d0_2 d1_2 ck vcasc vbn vbl vdd vss tx2p tx2n tmds_lane
+xlanec d0_c d1_c ck vcasc vbn vbl vdd vss txcp txcn tmds_lane
+xbias vref rext avcc vss vcasc vbn vbl tmds_bias
+.ends
+
+* expanding   symbol:  tmds_lane.sym # of pins=10
+** sym_path: design/tmds_lane.sym
+** sch_path: design/tmds_lane.sch
+.subckt tmds_lane d0 d1 ck vcasc vbn vbl vdd vss padp padn
+*.ipin d0
+*.ipin d1
+*.ipin ck
+*.ipin vcasc
+*.ipin vbn
+*.ipin vbl
+*.iopin vdd
+*.iopin vss
+*.opin padp
+*.opin padn
+XMNCK1 ckn ck vss vss sg13_lv_nmos w=3u l=0.13u ng=1 m=1
+XMPCK1 ckn ck vdd vdd sg13_lv_pmos w=7.5u l=0.13u ng=1 m=1
+XMNCK2 ckp ckn vss vss sg13_lv_nmos w=3u l=0.13u ng=1 m=1
+XMPCK2 ckp ckn vdd vdd sg13_lv_pmos w=7.5u l=0.13u ng=1 m=1
+XMNLAI d0 ckn LA_s vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLAI d0 ckp LA_s vdd sg13_lv_pmos w=2u l=0.13u ng=1 m=1
+XMNLAF q0b LA_s vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLAF q0b LA_s vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLAQ q0 q0b vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLAQ q0 q0b vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLAK q0 ckp LA_s vss sg13_lv_nmos w=0.5u l=0.13u ng=1 m=1
+XMPLAK q0 ckn LA_s vdd sg13_lv_pmos w=1u l=0.13u ng=1 m=1
+XMNLBI d1 ckn LB_s vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLBI d1 ckp LB_s vdd sg13_lv_pmos w=2u l=0.13u ng=1 m=1
+XMNLBF q1ab LB_s vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLBF q1ab LB_s vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLBQ q1a q1ab vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLBQ q1a q1ab vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLBK q1a ckp LB_s vss sg13_lv_nmos w=0.5u l=0.13u ng=1 m=1
+XMPLBK q1a ckn LB_s vdd sg13_lv_pmos w=1u l=0.13u ng=1 m=1
+XMNLCI q1a ckp LC_s vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLCI q1a ckn LC_s vdd sg13_lv_pmos w=2u l=0.13u ng=1 m=1
+XMNLCF q1b LC_s vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLCF q1b LC_s vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLCQ q1 q1b vss vss sg13_lv_nmos w=1u l=0.13u ng=1 m=1
+XMPLCQ q1 q1b vdd vdd sg13_lv_pmos w=2.5u l=0.13u ng=1 m=1
+XMNLCK q1 ckn LC_s vss sg13_lv_nmos w=0.5u l=0.13u ng=1 m=1
+XMPLCK q1 ckp LC_s vdd sg13_lv_pmos w=1u l=0.13u ng=1 m=1
+XMNXT0 q0 ckp mt vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPXT0 q0 ckn mt vdd sg13_lv_pmos w=4u l=0.13u ng=1 m=1
+XMNXT1 q1 ckn mt vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPXT1 q1 ckp mt vdd sg13_lv_pmos w=4u l=0.13u ng=1 m=1
+XMNXC0 q0b ckp mc vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPXC0 q0b ckn mc vdd sg13_lv_pmos w=4u l=0.13u ng=1 m=1
+XMNXC1 q1b ckn mc vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPXC1 q1b ckp mc vdd sg13_lv_pmos w=4u l=0.13u ng=1 m=1
+XMNDT1 pt mt vss vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPDT1 pt mt vdd vdd sg13_lv_pmos w=5u l=0.13u ng=1 m=1
+XMNDC1 pc mc vss vss sg13_lv_nmos w=2u l=0.13u ng=1 m=1
+XMPDC1 pc mc vdd vdd sg13_lv_pmos w=5u l=0.13u ng=1 m=1
+XMNXA pc pt vss vss sg13_lv_nmos w=0.5u l=0.13u ng=1 m=1
+XMPXA pc pt vdd vdd sg13_lv_pmos w=1.2u l=0.13u ng=1 m=1
+XMNXB pt pc vss vss sg13_lv_nmos w=0.5u l=0.13u ng=1 m=1
+XMPXB pt pc vdd vdd sg13_lv_pmos w=1.2u l=0.13u ng=1 m=1
+XMNDT2 gn pt vss vss sg13_lv_nmos w=1.2u l=0.13u ng=2 m=1
+XMPDT2 gn pt vdd vdd sg13_lv_pmos w=5.6u l=0.13u ng=2 m=1
+XMNDC2 gp pc vss vss sg13_lv_nmos w=1.2u l=0.13u ng=2 m=1
+XMPDC2 gp pc vdd vdd sg13_lv_pmos w=5.6u l=0.13u ng=2 m=1
+XMSWP midp gp tail vss sg13_lv_nmos w=200u l=0.13u ng=40 m=1
+XMSWN midn gn tail vss sg13_lv_nmos w=200u l=0.13u ng=40 m=1
+XMTAIL tail vbn vss vss sg13_lv_nmos w=10u l=1u ng=2 m=160
+XMCP padp vcasc midp vss sg13_hv_nmos w=300u l=0.45u ng=30 m=1
+XMCN padn vcasc midn vss sg13_hv_nmos w=300u l=0.45u ng=30 m=1
+XMBLP midp vbl vss vss sg13_hv_nmos w=2u l=2u ng=1 m=12
+XMBLN midn vbl vss vss sg13_hv_nmos w=2u l=2u ng=1 m=12
+.ends
+
+
+* expanding   symbol:  tmds_bias.sym # of pins=7
+** sym_path: design/tmds_bias.sym
+** sch_path: design/tmds_bias.sch
+.subckt tmds_bias vref rext avcc vss vcasc vbn vbl
+*.ipin vref
+*.iopin rext
+*.iopin avcc
+*.iopin vss
+*.opin vcasc
+*.opin vbn
+*.opin vbl
+XMS1 vcasc vcasc avcc avcc sg13_hv_pmos w=2u l=8u ng=1 m=1
+XMS2 vbl vbl vcasc vcasc sg13_hv_pmos w=6u l=8u ng=1 m=1
+XMSN vbl vbl vss vss sg13_hv_nmos w=2u l=2u ng=1 m=1
+XMCT avcc vcasc avcc avcc sg13_hv_pmos w=10u l=10u ng=1 m=24
+XMCB vss vcasc vss vss sg13_hv_nmos w=10u l=10u ng=1 m=16
+XMT5 otail vbl vss vss sg13_hv_nmos w=2u l=2u ng=1 m=4
+XM1 omir vref otail vss sg13_hv_nmos w=20u l=1u ng=2 m=2
+XM2 oout rext otail vss sg13_hv_nmos w=20u l=1u ng=2 m=2
+XM3 omir omir avcc avcc sg13_hv_pmos w=10u l=2u ng=1 m=2
+XM4 oout omir avcc avcc sg13_hv_pmos w=10u l=2u ng=1 m=2
+XMCC vss oout vss vss sg13_hv_nmos w=10u l=10u ng=1 m=4
+XMF pdio oout rext vss sg13_hv_nmos w=40u l=0.5u ng=4 m=1
+XMP1 pdio pdio avcc avcc sg13_hv_pmos w=10u l=2u ng=1 m=12
+XMP2 vbn pdio avcc avcc sg13_hv_pmos w=10u l=2u ng=1 m=12
+XMND vbn vbn vss vss sg13_lv_nmos w=10u l=1u ng=2 m=4
+.ends
+
